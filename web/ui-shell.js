@@ -25,7 +25,8 @@
     'Reset to default program':'Auf Standardprogramm zurücksetzen',
     'Clear program':'Programm leeren',
     'Language':'Sprache', 'Theme':'Design', 'Dark':'Dunkel', 'Light':'Hell',
-    '3D quality':'3D-Qualität', 'Editor text size':'Editor-Schriftgröße',
+    '3D quality':'3D-Qualität', '3D edges':'3D-Kanten', 'On':'Ein', 'Off':'Aus',
+    'Editor text size':'Editor-Schriftgröße',
     'Smaller text':'Kleinere Schrift', 'Larger text':'Größere Schrift',
     'Android app on Google Play':'Android-App bei Google Play'
   };
@@ -177,6 +178,17 @@
     // The real quality buttons are shown here, so setQuality() keeps its state.
     var q = document.getElementById('qualityGroup');
     if(q) row(pop, tr('3D quality')).appendChild(q);
+
+    // Edge lines in the 3D view (GitHub #50).
+    if(typeof set3dEdges === 'function' && typeof EDGES3D !== 'undefined'){
+      seg(row(pop, tr('3D edges')), [{ value:'on', label:tr('On') }, { value:'off', label:tr('Off') }], EDGES3D.on ? 'on' : 'off',
+        function(v, g, b){
+          set3dEdges(v === 'on');
+          Array.prototype.forEach.call(g.children, function(x){
+            x.className = x === b ? 'on' : ''; x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+          });
+        });
+    }
 
     var c = row(pop, tr('Editor text size'));
     var g = el('div', 'us-step');

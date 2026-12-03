@@ -10,6 +10,20 @@ in `NOTES.md`; this file is the short, human-readable history.
 
 ---
 
+## v1.015 — clearer edges in the 3D view, editor fixes
+- New option Settings → 3D edges: smooth dark lines along the outline, sharp
+  edges and hole rims of the machined part make it stand out clearly,
+  especially in the light theme. It is off by default. Chamfered edges keep
+  their colour band without a line. The blank's outline is now black.
+- Tapping a Q line with a calculation, such as `Q1 = Q1+0,5774`, now edits it
+  in the text. Before, the value popup changed only the first part and broke
+  the line. A value with a decimal comma (`Q202=+11,5`) is now replaced whole.
+- The Help reference also lists High quality, CT and the APPR/DEP functions,
+  so they are reachable on phones too.
+- The tool legend no longer shows up empty or out of date after switching
+  views or Reset. Pinch-zooming while measuring no longer adds a point.
+- About links the privacy policy.
+
 ## v1.014 — Refine indicator
 - Editing the program while Refine runs no longer leaves the Refine indicator
   spinning.

@@ -2,7 +2,7 @@
 
 // ---- Version: single source of truth (see NOTES.md "Versioning") ----
 // Feeds the header badge, the About popup, and the bug-report info.
-var APP_VERSION = '1.014';
+var APP_VERSION = '1.015';
 (function(){
   var b = document.getElementById('verBadge');
   if(b) b.textContent = 'v' + APP_VERSION + ' · 3D';
@@ -295,11 +295,12 @@ document.addEventListener('keydown', function(e){
     document.getElementById('qpFbarVal').textContent = QP[target];
     return;
   }
-  var allowed = target==='num' ? /[0-9]/ : /[0-9Q.+\-*\/()]/;
+  // Same characters as the mobile handler: q types Q, a decimal comma a dot.
+  var allowed = target==='num' ? /[0-9]/ : /[0-9Qq.,+\-*\/()]/;
   if(e.key.length===1 && allowed.test(e.key)){
     e.preventDefault();
     if(QP[target]==='0'||QP[target]==='1'&&target==='num') QP[target]='';
-    QP[target] = String(QP[target]) + e.key;
+    QP[target] = String(QP[target]) + (e.key==='q' ? 'Q' : e.key===',' ? '.' : e.key);
     document.getElementById('qpFbarVal').textContent = QP[target];
   }
 });
@@ -1765,13 +1766,13 @@ if(mobileInput){
         var qDiff=nv.replace(MI_SENTINEL,'');
         resetMobileInput();
         if(!qDiff) return;
-        var qAllowed = qTarget==='num' ? /[0-9]/ : /[0-9Qq.+\-*\/()]/;
+        var qAllowed = qTarget==='num' ? /[0-9]/ : /[0-9Qq.,+\-*\/()]/;
         for(var qi=0;qi<qDiff.length;qi++){
           var qch=qDiff[qi];
           if(qch===MI_SENTINEL || !qAllowed.test(qch)) continue;
           // first typed char replaces the predefined value
           if(!QP._typing){ QP[qTarget]=''; QP._typing=true; }
-          QP[qTarget]=String(QP[qTarget])+(qch==='q'?'Q':qch);
+          QP[qTarget]=String(QP[qTarget])+(qch==='q'?'Q':qch===','?'.':qch);
         }
         var el1=document.getElementById('qpFbarVal'); if(el1) el1.textContent=QP[qTarget]||(qTarget==='num'?'1':'0');
       } else {
@@ -1887,9 +1888,13 @@ codeEl.addEventListener('click', function(e){
       saveLastSel();
       return;
     }
-    // Tap ON the Q parameter or its value → Q popup, unchanged.
+    // Tap ON the Q parameter or its value → Q popup for one plain value. An
+    // expression (Q1 = Q1+0,5774) has no single value: edit it in the text.
     var lineIdx = val.slice(0,pos).split('\n').length - 1;
-    openQPopup(lineIdx);
+    if(openQPopup(lineIdx)) return;
+    codeEl.readOnly = false;
+    try{ codeEl.focus({preventScroll:true}); }catch(e){ codeEl.focus(); }
+    saveLastSel();
     return;
   }
 
@@ -2180,7 +2185,7 @@ function toggleStockVisibility(){
   applyStockVisibility();
   // Make a tap visibly take effect immediately even while the idle renderer is
   // throttled; the animation loop continues to enforce the same state later.
-  if(THREE_OK&&renderer&&scene&&camera) renderer.render(scene,camera);
+  if(THREE_OK&&renderer&&scene&&camera) render3dFrame();
 }
 
 

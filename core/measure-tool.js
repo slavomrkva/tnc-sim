@@ -228,7 +228,9 @@ function initMeasureRaycaster(){
   var _touchStart = null;
   renderer.domElement.addEventListener('touchstart', function(e){
     if(!measureMode) return;
+    // A second finger starts a pinch: lifting the first must not add a point.
     if(e.touches.length===1) _touchStart={x:e.touches[0].clientX, y:e.touches[0].clientY};
+    else _touchStart=null;
   }, {passive:true});
   renderer.domElement.addEventListener('touchend', function(e){
     if(!measureMode||!_touchStart) return;

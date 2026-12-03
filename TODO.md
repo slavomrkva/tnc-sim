@@ -6,17 +6,95 @@
 
 ## Open work
 
-- **C66 — Mobile Chrome: choppy simulation and slow Refine (implemented on
-  `perf/mobile-chrome-refine`, awaiting owner's phone check).** Firefox on the
+- **C67 / GitHub #50 — Better edge visibility (shipped in v1.015, issue
+  closed; phone check pending).** Request: black edges for better contrast.
+  Cause: only the uncut blank had a dark grey outline, hidden at the first
+  cut; the machined part had no lines, and in the light theme grey stock sat
+  on a grey background. Attempt 1 (v1.015): black blank
+  outline plus a screen-space pass drawing black lines at silhouettes, depth
+  steps and creases. Owner: black lines look harsh; a chamfered edge without a
+  line looks better. Attempt 2: white highlight / soft shadow; owner: too
+  faint. Attempt 3 (v1.015): dark lines through an edge mask and a narrow 3x3
+  filter (smooth, ~1.3 px; 1.5 px was too thick), no line on chamfers wider
+  than one voxel. Owner liked it (2026-12-03) and chose Settings → 3D edges,
+  off by default. Pending: phone check (frame rate). Android: see the backlog.
+
+- **Audit 2026-11-26 (owner's `audit_tncsim_org.md`) — open findings.**
+  Confirmed and fixed in v1.015 (see the changelog): H2 Q popup, M2, M4, M5,
+  part of L2 and L3. Still open:
+  - H1: Android has none of the v1.011 escaping and parser fixes; port them
+    first (Android backlog).
+  - H3: the legacy Worker `/api/report` still holds `GITHUB_TOKEN` and has
+    no rate limit. `localhost` in `ALLOWED_TURNSTILE_HOSTNAME` is the
+    WebView host of the old Android clients, so removing it breaks them.
+    Owner decision: answer 410 once no Play version calls it, or add a
+    Cloudflare rate-limit binding; `web/turnstile-config.js` (unused by the
+    web) goes with it.
+  - M1: L01 task 1 (free comment, every key dimmed, no keyboard on a phone)
+    looks stuck; per-task analytics would show where learners stop. Lesson
+    decision first (`docs/learn-lesson-guide.md`).
+  - M3: German texts missing in core panels: keypad headings, guided panel
+    buttons, tool table, Problems, Measure, status line, confirm dialogs,
+    Help headings.
+  - M6: `REFINE_WORKER_CODE` string and its `eval()` fallback duplicate the
+    cutting and Marching Cubes code and block a strict `script-src`.
+  - L1: unused lesson `slides`; `/examples/` is precached and in the sitemap
+    although the app no longer links it (owner decision); unused global
+    `field()` and `toolDelete()` in `tool-table.js`.
+  - L2/L3 rest: the static Cycle 208 learn page still says circular pocket
+    (`scripts/generate-learn-pages.mjs` and DE); sitemap `lastmod` dates;
+    three light-theme CSS layers; Google Fonts not self-hosted; native
+    `confirm()` in `learnResetProgress()`.
+
+- **Android backlog — what the app is missing (port with the next Android
+  update, owner decision 2026-11-22).** Compared 2026-11-22: web `main` v1.014
+  (`daa469b`) with `tnc-sim-android` `main` (`9bd254a`, build 1.0.120,
+  Play 1.0.8 / code 9). Android holds the web v1.000 Learn cards and UI, the
+  October audit base (`19178f9`) and the collision fix (`57e3ddd`); it has
+  none of the following. Details per version: `docs/history/changelog.md`.
+  - *Before v1.000, skipped by the port:* `27c7223` stock colour independent of
+    theme (`render3d`); `01b16f4` path invalidation, Refine cancel/lifecycle and
+    cutter meshes (`parser-engine`, `render3d`, `sim-controls`, `tool-table`).
+    `7516004` left one copy line each in `help-popups` and `tool-table`.
+    Port `01b16f4` before v1.013, which builds on its `isCurrentRefine()`.
+  - *v1.001, v1.002:* Learn practice lock, next lesson, task review, C63
+    (`learn-tutorial`, `data-tables`, `editor-core`, `field-editing`).
+  - *v1.003–v1.006, v1.008, v1.010:* lessons L02–L06 and L09, C65
+    (`data-tables`, `learn-tutorial`).
+  - *v1.007, v1.009:* C64 tap and Enter in the mobile field editor. Web code is
+    in `web/app.js`; check whether Android's own keyboard needs it at all.
+  - *v1.011:* parser fixes and escaping of program/file text (`parser-engine`,
+    `editor-core`, `field-editing`, `qparam-panel`, `sim-controls`, `view2d`).
+  - *v1.012:* even playback, 1x = machine time (`voxel-cutting`,
+    `parser-engine`, `sim-controls`, `editor-core`; constants `VISUAL_GAIN` and
+    `RAPID_MMS` live in Android's `www/android/app.js`).
+  - *v1.013, v1.014:* Refine and live cutting speed, stale Refine indicator
+    (`voxel-cutting`, `parser-engine`, `render3d`, `measure-tool`,
+    `sim-controls`, `view2d`). `REFINE_WORKER_CODE` lives in
+    `www/android/app.js` and must be replaced together with them. The WebView is
+    Chromium, so Android probably has the same slowness (not measured).
+  - *v1.015:* 3D edge lines (`render3d`, `VX.refineCell` in
+    `parser-engine`, `render3dFrame()` in `sim-controls`; Settings row is
+    web-only), Q popup (`qparam-panel`; the tap fallback lives in
+    `web/app.js`), Help list (`help-popups`), tool legend (`view2d`,
+    `sim-controls`), measure pinch (`measure-tool`), About privacy link
+    and `rel` (`theme-toast`).
+  - Port block by block: `editor-core`, `field-editing`, `parser-engine`,
+    `program-autosave`, `bug-report` and `theme-toast` also differ on purpose or
+    carry Android-only code. The CI oracle compares cutting results only, so green CI does not mean
+    Android is up to date.
+
+- **C66 — Mobile Chrome: choppy simulation and slow Refine (shipped in v1.014,
+  awaiting acceptance).** Firefox on the
   same phone is much faster. Cause of the browser difference is not confirmed:
   desktop Chrome is as fast as Firefox, but Chrome with its optimizing JIT off
   is about 12x slower, which would match (Chrome Site settings > JavaScript
   optimization). Attempt 1 (v1.013): lossless speed-up of Refine, live cutting,
   meshing and path uploads; see the changelog. Owner reports the simulation
-  runs well on the phone (2026-11-22, branch link). Android port pending.
+  runs well on the phone (2026-11-22, branch link). Android: see the backlog.
 
 - **External audit 2026-11-21 — confirmed parser/XSS findings (implemented,
-  awaiting acceptance; web only, Android port pending).** An external
+  awaiting acceptance; web only, Android: see the backlog).** An external
   (Gemini) audit listed ~124 findings; these were reproduced in Node and fixed:
   PAR-5 an L block with M99 was batched, so the next block started from the
   parse-time Z and teleported the tool 45 mm between holes (the batch now
@@ -58,46 +136,15 @@
   which redirects it into the answer range. Regression
   `tests/learn-lock-blk-insert.test.js`. Pending: owner check on a phone.
 
-- **Release handoff: version 1.000 (branch `big-update`, not pushed).**
-  Everything for this release is committed on the local branch `big-update` in
-  this checkout; `main` equals `origin/main` (web v0.950). Nothing was pushed.
-  Contents: security headers and service-worker timeout, Learn reference cards
-  for all 15 lessons in English and German, `web/ui-shell.js` menus and visual
-  pass, calm Learn colours, logo as home link, corrected Help/About/What's new
-  copy, all slide figures back on the cards in the owner's redrawn set, L11
-  named bore milling throughout, neutral grey running-line and lesson hover
-  marks. `APP_VERSION`, `RELEASE_NOTES.md` and `docs/history/changelog.md`
-  already say v1.000; `CACHE_VERSION` is `v121` (production has `v118`).
-  Steps left before the push, in order:
-  1. Done 2026-11-17 (rerun after the figure and text changes): all 53
-     `tests/*.test.js` files and `tests/report-worker.test.mjs` pass (run one by one with `node`; there
-     is no runner or package.json). One test needed updating
-     (`whats-new.test.js` asserted the old announcement items). The tests do
-     not cover the look of the ui-shell menus or the new colours.
-  2. Look at the app in both themes on desktop and a phone-sized viewport
-     (lesson list, one lesson end to end, the three menus, About, Help).
-  3. Done: the owner chose version `1.000`; it is set in `web/app.js`,
-     `web/whats-new.js`, `RELEASE_NOTES.md` and the changelog.
-  4. At release time set `mergedAt` in `web/whats-new.js` to the real merge
-     time and update the same timestamp asserted in `tests/whats-new.test.js`.
-  5. Merge `big-update` into `main` and push `main` only when the owner says
-     so (deploy flow: `NOTES.md`, "Versioning and deploy"); then tag
-     `web-v<APP_VERSION>`.
-  6. Port the deliberate `core/` changes to Android `www/core/`:
-     `data-tables.js` (cards with slide figures, L00 removed, lesson 11
-     bore-milling texts, hints),
-     `learn-tutorial.js` (card renderer, `LEARN_MANUALS_DE`, final note, all
-     redrawn `learnSvg*` figures; the Android CSS also needs the `--fig-*`
-     palette from `web/styles.css`),
-     `help-popups.js`, `tool-table.js`, `theme-toast.js` (About copy).
-  Not done and not blocking: merge the three stacked light-theme CSS layers,
-  make the ui-shell menus native markup, restyle dialogs, translate labels
-  inside lesson figures, have a German-speaking machinist read the German
-  cards. Commits here use
+- **Polish left over from v1.000 (not blocking).** v1.000 is released (tag
+  `web-v1.000`; history in the changelog). Open: merge the three stacked
+  light-theme CSS layers, make the ui-shell menus native markup, restyle
+  dialogs, translate labels inside lesson figures, have a German-speaking
+  machinist read the German cards. Commits here use
   `git -c user.name=slavomrkva -c user.email=73587710+slavomrkva@users.noreply.github.com`
   because no git identity is configured.
 
-- **Web audit 2026-10-12 / A01–A13 — implemented on review branch, awaiting
+- **Web audit 2026-10-12 / A01–A13 — shipped with v1.000, awaiting visual
   acceptance.** First repair pass replaces Q-expression rewriting with one
   bounded evaluator, corrects tiny directed arcs and Cycle 209 reversals,
   invalidates dirty paused playback, checks rapid/stopped-spindle stock contact,
@@ -107,7 +154,7 @@
   GPU/browser visual acceptance remains pending: local browser download failed
   and the remote browser cannot access the local server. See
   [acceptance checklist](docs/web-audit-2026-10-12.md).
-  **Web repository only; do not merge or port to Android until requested.**
+  Android holds this audit base (`19178f9`); see the backlog.
 
 
 - **C61 / GitHub #44 — compensated retrace skips the contour (implemented,

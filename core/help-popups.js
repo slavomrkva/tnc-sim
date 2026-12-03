@@ -1,4 +1,5 @@
-// help-popups -- verified byte-for-byte identical between web and android repos.
+// help-popups -- web reference; the added Quality, CT and APPR/DEP entries in
+// openHelp (audit 2026-11-26) are not yet ported to Android.
 
 function toggleKpHelp(){
   // Mobile: open full reference modal directly
@@ -31,9 +32,10 @@ function openHelp(){
   var groups=[
     {label:'Simulation controls',keys:['run','step','stop','reset','speed','path','measure']},
     {label:'Views',keys:['view-3d','view-2d','view-tools']},
-    {label:'Quality',keys:['q-low','q-med']},
+    {label:'Quality',keys:['q-low','q-med','q-high']},
     {label:'Editor',keys:['editor','line-nums','export','bug-report']},
-    {label:'Motion commands',keys:['L','C','CC','CR','RND','CHF','LP','CP','P','I']},
+    {label:'Motion commands',keys:['L','C','CC','CR','CT','RND','CHF','LP','CP','P','I']},
+    {label:'Approach and departure',keys:['APPR/DEP','APPR LT','APPR LN','APPR CT','APPR LCT','DEP LT','DEP LN','DEP CT','DEP LCT']},
     {label:'Program structure',keys:['BLK FORM','TOOL CALL','TOOL DEF','CYCL DEF','CYCL CALL','LBL','CALL LBL','M','M0','M3','M4','M5','M7','M8','M9','M30']},
     {label:'Q parameters',keys:['Q','Q200','Q201','Q202','Q203','Q204','Q206','Q208','Q239','Q256','Q257']},
   ];

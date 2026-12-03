@@ -110,7 +110,7 @@ function updateToolLegend(){
       used.push(tn);
     }
   }
-  if(!used.length){ el.style.display='none'; return; }
+  if(!used.length){ el.innerHTML=''; el.style.display='none'; return; }
 
   var html = '<div style="font-size:9px;color:var(--text3);margin-bottom:5px;letter-spacing:.05em;">TOOLS USED</div>';
   used.forEach(function(tn){
@@ -152,8 +152,9 @@ function switchView(v){
   if(_tb2) _tb2.style.visibility = v==='tools'?'hidden':'visible';
   var _ip = document.getElementById('simInfoPanel');
   if(_ip) _ip.style.visibility = v==='tools'?'hidden':'visible';
+  // The legend exists only after a run (empty after load and Reset).
   var _leg = document.getElementById('toolLegend');
-  if(_leg) _leg.style.display = v==='3d'?'block':'none';
+  if(_leg) _leg.style.display = (v==='3d' && _leg.innerHTML) ? 'block' : 'none';
   if(v==='3d'){ onResize(); }
   else if(v==='2d'){ draw2dFull(true); }
   else if(v==='tools'){ renderToolsTab(); }

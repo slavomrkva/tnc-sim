@@ -29,6 +29,275 @@ function _applyGridTheme(grid){
   attr.needsUpdate = true;
 }
 
+// ── Edge lines (GitHub #50) ─────────────────────────────────────────────
+// Dark, smooth lines at silhouettes, depth steps and sharp creases of solid
+// meshes. They are found in screen space, not from mesh edges: the voxel mesh
+// is built from binary Marching Cubes, so every smooth wall is a staircase of
+// facets 45° apart and every sharp edge is a one-voxel 45° bevel. Mesh-edge
+// lines (EdgesGeometry) blacken whole walls and cost seconds per Refine mesh.
+// Pass 1 draws the solid meshes once more into a target holding view normal
+// (RG) and log depth (BA, 16 bit). Pass 2 writes a 0/1 edge mask:
+//  - depth steps: the pixel is clearly nearer than its neighbours (silhouette,
+//    hole rim, wall over a floor); the line lies on the nearer surface;
+//  - creases: neighbours on one continuous surface differ by more than 65°,
+//    either side by side or across one bevel (sampled about one voxel of the
+//    shown mesh apart), and both sides continue as faces. 65° stays above the
+//    45°/54.7°/60° steps between staircase facets; the face test drops
+//    one-voxel ridges. A chamfer wider than a voxel is two 45° creases and
+//    gets no line, so its colour band alone marks the edge.
+// Pass 3 blends the mask over the frame through a narrow 3x3 filter: the
+// jagged one-pixel mask becomes an even, anti-aliased line about 1.3 px wide
+// and single-pixel gaps close. Black at 1 px looked harsh, translucent
+// shading was too faint, a 1.5 px line too thick (owner, 2026-12-03).
+// Off by default; Settings → 3D edges turns it on (owner, 2026-12-03).
+// A failure falls back to the plain render.
+var EDGE_LINE_HEX = 0x000000;
+var EDGES3D = { on:false, failed:false, rt:null, rtMask:null, ndMat:null, maskMat:null, mixMat:null, quad:null, scene:null, cam:null };
+try{ EDGES3D.on = localStorage.getItem('tncSimEdges3d') === 'on'; }catch(e){}
+
+function set3dEdges(on){
+  EDGES3D.on = !!on;
+  try{ localStorage.setItem('tncSimEdges3d', EDGES3D.on ? 'on' : 'off'); }catch(e){}
+  if(typeof THREE_OK!=='undefined' && THREE_OK && renderer && scene && camera) render3dFrame();
+}
+
+function _edges3dDispose(){
+  try{
+    if(EDGES3D.rt) EDGES3D.rt.dispose();
+    if(EDGES3D.rtMask) EDGES3D.rtMask.dispose();
+    if(EDGES3D.ndMat) EDGES3D.ndMat.dispose();
+    if(EDGES3D.maskMat) EDGES3D.maskMat.dispose();
+    if(EDGES3D.mixMat) EDGES3D.mixMat.dispose();
+    if(EDGES3D.quad) EDGES3D.quad.geometry.dispose();
+  }catch(e){}
+  EDGES3D.rt = EDGES3D.rtMask = EDGES3D.ndMat = EDGES3D.maskMat = EDGES3D.mixMat = null;
+  EDGES3D.quad = EDGES3D.scene = EDGES3D.cam = null;
+}
+
+var _EDGE_QUAD_VS = [
+  'varying vec2 vUv;',
+  'void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
+].join('\n');
+
+function _edges3dTarget(depth){
+  var t = new THREE.WebGLRenderTarget(1, 1, {
+    minFilter:THREE.NearestFilter, magFilter:THREE.NearestFilter,
+    format:THREE.RGBAFormat, depthBuffer:depth, stencilBuffer:false
+  });
+  t.texture.generateMipmaps = false;
+  return t;
+}
+
+function _edges3dInit(){
+  // Log depth packed into two 8-bit channels needs highp in the fragment stage.
+  if(renderer.capabilities && renderer.capabilities.precision !== 'highp'){ EDGES3D.failed = true; return false; }
+  EDGES3D.rt = _edges3dTarget(true);
+  EDGES3D.rtMask = _edges3dTarget(false);
+  EDGES3D.ndMat = new THREE.ShaderMaterial({
+    uniforms:{ uNear:{value:0.1}, uLogRange:{value:1} },
+    vertexShader:[
+      'varying vec3 vN;',
+      'varying float vZ;',
+      'void main(){',
+      '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+      '  vN = normalMatrix * normal;',
+      '  vZ = -mv.z;',
+      '  gl_Position = projectionMatrix * mv;',
+      '}'
+    ].join('\n'),
+    fragmentShader:[
+      'uniform float uNear;',
+      'uniform float uLogRange;',
+      'varying vec3 vN;',
+      'varying float vZ;',
+      'void main(){',
+      '  vec3 n = normalize(vN);',
+      '  if(!gl_FrontFacing) n = -n;',
+      '  float d = floor(clamp(log(max(vZ, uNear) / uNear) / uLogRange, 0.0, 1.0) * 65535.0);',
+      '  float hi = floor(d / 256.0);',
+      '  gl_FragColor = vec4(n.xy * 0.5 + 0.5, hi / 255.0, (d - hi * 256.0) / 255.0);',
+      '}'
+    ].join('\n'),
+    side:THREE.DoubleSide
+  });
+  EDGES3D.maskMat = new THREE.ShaderMaterial({
+    uniforms:{
+      tND:{value:EDGES3D.rt.texture}, uTexel:{value:new THREE.Vector2(1, 1)},
+      uNear:{value:0.1}, uLogRange:{value:1}, uPx:{value:1}, uVoxelFocal:{value:0},
+      uDepthT:{value:0.01}, uCosT:{value:Math.cos(65*Math.PI/180)}, uCosB:{value:Math.cos(25*Math.PI/180)}
+    },
+    vertexShader:_EDGE_QUAD_VS,
+    fragmentShader:[
+      'uniform sampler2D tND;',
+      'uniform vec2 uTexel;',
+      'uniform float uNear, uLogRange, uPx, uVoxelFocal, uDepthT, uCosT, uCosB;',
+      'varying vec2 vUv;',
+      'bool isBg(vec4 t){ return t.b > 0.999 && t.a > 0.999; }',
+      'float zOf(vec4 t){ return uNear * exp((t.b * 65280.0 + t.a * 255.0) / 65535.0 * uLogRange); }',
+      'vec3 nOf(vec4 t){ vec2 xy = t.rg * 2.0 - 1.0; return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy)))); }',
+      // Both sides of a crease must be faces: the sample twice as far out has
+      // the same normal. A one-voxel ridge left on a wall by live cutting has
+      // two 45° facets 90° apart, but neither continues, so it draws no line.
+      'bool face(vec4 a, vec4 a2){ return !isBg(a2) && dot(nOf(a), nOf(a2)) > uCosB; }',
+      // Crease across a bevel: both ends of the bevel differ strongly and the
+      // centre differs from both, so a flat face beside the edge stays clean.
+      'bool across(vec4 a, vec4 b, vec4 a2, vec4 b2, vec3 nc, float zc){',
+      '  if(isBg(a) || isBg(b)) return false;',
+      '  if(abs(zOf(a) + zOf(b) - 2.0 * zc) > uDepthT * zc) return false;',
+      '  vec3 na = nOf(a), nb = nOf(b);',
+      '  if(dot(na, nb) >= uCosT || max(dot(nc, na), dot(nc, nb)) >= uCosB) return false;',
+      '  return face(a, a2) && face(b, b2);',
+      '}',
+      // Crease between direct neighbours on one continuous surface.
+      'bool beside(vec4 back, vec4 a, vec4 a2, vec4 c, vec3 nc, float zc){',
+      '  if(isBg(a) || abs(zOf(a) - zc) > uDepthT * zc) return false;',
+      '  return dot(nc, nOf(a)) < uCosT && face(c, back) && face(a, a2);',
+      '}',
+      'void main(){',
+      '  vec4 tc = texture2D(tND, vUv);',
+      '  if(isBg(tc)){ gl_FragColor = vec4(0.0); return; }',
+      '  float zc = zOf(tc);',
+      '  vec3 nc = nOf(tc);',
+      '  vec2 ox = vec2(uTexel.x * uPx, 0.0), oy = vec2(0.0, uTexel.y * uPx);',
+      '  vec4 tl = texture2D(tND, vUv - ox), tr = texture2D(tND, vUv + ox);',
+      '  vec4 td = texture2D(tND, vUv - oy), tu = texture2D(tND, vUv + oy);',
+      '  float s = max(zOf(tl) + zOf(tr), zOf(td) + zOf(tu)) - 2.0 * zc;',
+      '  bool edge = s > uDepthT * zc',
+      '      || beside(tl, tr, texture2D(tND, vUv + 2.0 * ox), tc, nc, zc)',
+      '      || beside(td, tu, texture2D(tND, vUv + 2.0 * oy), tc, nc, zc);',
+      '  if(!edge){',
+      // uVoxelFocal / zc is the voxel size in buffer pixels at this depth.
+      '    float k = clamp(ceil(uVoxelFocal / zc), uPx, 4.0 * uPx);',
+      '    vec2 kx = vec2(uTexel.x * k, 0.0), ky = vec2(0.0, uTexel.y * k);',
+      '    edge = across(texture2D(tND, vUv - kx), texture2D(tND, vUv + kx),',
+      '                  texture2D(tND, vUv - 2.0 * kx), texture2D(tND, vUv + 2.0 * kx), nc, zc)',
+      '        || across(texture2D(tND, vUv - ky), texture2D(tND, vUv + ky),',
+      '                  texture2D(tND, vUv - 2.0 * ky), texture2D(tND, vUv + 2.0 * ky), nc, zc);',
+      '  }',
+      '  gl_FragColor = vec4(edge ? 1.0 : 0.0, 0.0, 0.0, 1.0);',
+      '}'
+    ].join('\n'),
+    depthTest:false, depthWrite:false
+  });
+  EDGES3D.mixMat = new THREE.ShaderMaterial({
+    uniforms:{
+      tMask:{value:EDGES3D.rtMask.texture}, uTexel:{value:new THREE.Vector2(1, 1)}, uPx:{value:1},
+      // uSide: weight of the 4 side samples (corners get half). A straight
+      // one-pixel mask line gets 1.0 on the line and 2s/(1+2s) beside it:
+      // 0.5 at s = 0.5 looked too thick, s = 0.2 gives 0.29 (owner, 2026-12-03).
+      uColor:{value:new THREE.Color(EDGE_LINE_HEX)}, uAlpha:{value:0.9}, uSide:{value:0.2}
+    },
+    vertexShader:_EDGE_QUAD_VS,
+    fragmentShader:[
+      'uniform sampler2D tMask;',
+      'uniform vec2 uTexel;',
+      'uniform float uPx, uAlpha, uSide;',
+      'uniform vec3 uColor;',
+      'varying vec2 vUv;',
+      'float m(float x, float y){ return texture2D(tMask, vUv + vec2(x, y) * uTexel * uPx).r; }',
+      'void main(){',
+      '  float a = m(0.0, 0.0)',
+      '    + uSide * (m(-1.0, 0.0) + m(1.0, 0.0) + m(0.0, -1.0) + m(0.0, 1.0))',
+      '    + 0.5 * uSide * (m(-1.0, -1.0) + m(1.0, -1.0) + m(-1.0, 1.0) + m(1.0, 1.0));',
+      '  a = min(1.0, a / (1.0 + 2.0 * uSide));',
+      '  if(a < 0.02) discard;',
+      '  gl_FragColor = vec4(uColor, a * uAlpha);',
+      '}'
+    ].join('\n'),
+    depthTest:false, depthWrite:false, transparent:true
+  });
+  EDGES3D.scene = new THREE.Scene();
+  EDGES3D.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), EDGES3D.maskMat);
+  EDGES3D.quad.frustumCulled = false;
+  EDGES3D.scene.add(EDGES3D.quad);
+  EDGES3D.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  return true;
+}
+
+var _edges3dHidden = [], _edges3dSize = null, _edges3dClear = null;
+
+// Only opaque lit solids take part; lines, sprites, markers and anything
+// without normals are hidden for the normal/depth pass.
+function _edges3dCollect(obj){
+  if(obj === scene) return;
+  if(obj.isMesh){
+    var m = obj.material, g = obj.geometry;
+    if(m && !Array.isArray(m) && !m.transparent && !m.isMeshBasicMaterial
+        && g && g.getAttribute && g.getAttribute('normal')) return;
+  } else if(!obj.isLine && !obj.isPoints && !obj.isSprite) return;
+  _edges3dHidden.push(obj);
+}
+
+// Voxel cell of the mesh on screen: the Refine grid once its mesh replaced
+// the live chunks, otherwise the live grid.
+function _edges3dCell(){
+  if(typeof VX==='undefined' || !VX || !VX.dx) return 0;
+  if(!VX.chunked && VX.refineCell) return VX.refineCell;
+  return Math.max(VX.dx, VX.dy, VX.dz);
+}
+
+// Passes 1 and 2: normal/depth target, then the edge mask.
+function _edges3dPass(){
+  if(!EDGES3D.rt && !_edges3dInit()) return false;
+  if(!_edges3dSize){ _edges3dSize = new THREE.Vector2(); _edges3dClear = new THREE.Color(); }
+  renderer.getDrawingBufferSize(_edges3dSize);
+  var w = Math.max(1, _edges3dSize.x), h = Math.max(1, _edges3dSize.y);
+  if(EDGES3D.rt.width !== w || EDGES3D.rt.height !== h){ EDGES3D.rt.setSize(w, h); EDGES3D.rtMask.setSize(w, h); }
+  var logRange = Math.log(camera.far / camera.near);
+  var px = Math.max(1, Math.round(renderer.getPixelRatio()));
+  EDGES3D.ndMat.uniforms.uNear.value = camera.near;
+  EDGES3D.ndMat.uniforms.uLogRange.value = logRange;
+  var u = EDGES3D.maskMat.uniforms;
+  u.uNear.value = camera.near;
+  u.uLogRange.value = logRange;
+  u.uTexel.value.set(1/w, 1/h);
+  u.uPx.value = px;
+  u.uVoxelFocal.value = _edges3dCell() * h / (2 * Math.tan(camera.fov * Math.PI / 360));
+  EDGES3D.mixMat.uniforms.uTexel.value.set(1/w, 1/h);
+  EDGES3D.mixMat.uniforms.uPx.value = px;
+
+  _edges3dHidden.length = 0;
+  scene.traverseVisible(_edges3dCollect);
+  var bg = scene.background, alpha = renderer.getClearAlpha();
+  renderer.getClearColor(_edges3dClear);
+  try{
+    for(var i=0;i<_edges3dHidden.length;i++) _edges3dHidden[i].visible = false;
+    scene.background = null;
+    scene.overrideMaterial = EDGES3D.ndMat;
+    renderer.setRenderTarget(EDGES3D.rt);
+    renderer.setClearColor(0x8080ff, 1);   // normal (0,0,1), depth = far
+    renderer.render(scene, camera);
+    scene.overrideMaterial = null;
+    EDGES3D.quad.material = EDGES3D.maskMat;   // writes every pixel
+    renderer.setRenderTarget(EDGES3D.rtMask);
+    renderer.render(EDGES3D.scene, EDGES3D.cam);
+  } finally {
+    renderer.setRenderTarget(null);
+    scene.overrideMaterial = null;
+    scene.background = bg;
+    renderer.setClearColor(_edges3dClear, alpha);
+    for(var j=0;j<_edges3dHidden.length;j++) _edges3dHidden[j].visible = true;
+    _edges3dHidden.length = 0;
+  }
+  return true;
+}
+
+// The only way the 3D view is painted: scene, then edge lines on top (pass 3).
+function render3dFrame(){
+  var withEdges = false;
+  if(EDGES3D.on && !EDGES3D.failed){
+    try{ withEdges = _edges3dPass(); }
+    catch(e){ EDGES3D.failed = true; console.warn('3D edge lines disabled:', e); _edges3dDispose(); }
+  }
+  renderer.render(scene, camera);
+  if(!withEdges) return;
+  var auto = renderer.autoClear;
+  renderer.autoClear = false;
+  EDGES3D.quad.material = EDGES3D.mixMat;
+  try{ renderer.render(EDGES3D.scene, EDGES3D.cam); }
+  finally{ renderer.autoClear = auto; }
+}
+
 function show3DError(msg){
   try{
     if(!view3dEl) return;
@@ -116,7 +385,9 @@ function init3D(){
       // Re-upload GPU resources and repaint. Rebuilding the current program's
       // scene is the safest way to get valid buffers back after a restore.
       if(prog && typeof buildScene==='function') buildScene(prog);
-      if(scene && camera) renderer.render(scene, camera);
+      // GPU objects of the outline pass died with the context; rebuild them.
+      _edges3dDispose();
+      if(scene && camera) render3dFrame();
     }catch(e){}
   }, false);
 
@@ -254,7 +525,7 @@ function buildScene(prog){
     blockMesh = new THREE.Mesh(bg, new THREE.MeshLambertMaterial({color:_stockHex()}));
     scene.add(blockMesh);
     // edge circle outlines (top + bottom)
-    var edgeMat = new THREE.LineBasicMaterial({color:0x3c3e42});
+    var edgeMat = new THREE.LineBasicMaterial({color:EDGE_LINE_HEX});
     var pts = [];
     for(var ei=0;ei<=64;ei++) pts.push(new THREE.Vector3(cyl.cx+cyl.r*Math.cos(ei/64*Math.PI*2), cyl.cy+cyl.r*Math.sin(ei/64*Math.PI*2), cyl.zMin));
     var edgeGeoB = new THREE.BufferGeometry().setFromPoints(pts);
@@ -271,7 +542,7 @@ function buildScene(prog){
     bg.translate(stockMin.x+stockW/2, stockMin.y+stockD/2, stockMin.z+stockH/2);
     blockMesh = new THREE.Mesh(bg, new THREE.MeshLambertMaterial({color:_stockHex()}));
     scene.add(blockMesh);
-    blockEdges = new THREE.LineSegments(new THREE.EdgesGeometry(bg), new THREE.LineBasicMaterial({color:0x3c3e42}));
+    blockEdges = new THREE.LineSegments(new THREE.EdgesGeometry(bg), new THREE.LineBasicMaterial({color:EDGE_LINE_HEX}));
     scene.add(blockEdges);
   }
   // voxel init — MC mesh will replace blockMesh immediately

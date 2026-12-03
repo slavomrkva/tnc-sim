@@ -1,15 +1,23 @@
-// qparam-panel -- verified byte-for-byte identical between web and android repos.
+// qparam-panel -- web reference; the exact Q value match (audit 2026-11-26)
+// is not yet ported to Android.
 
+// The value popup opens only when the whole command is one plain value:
+// Q206=+150, Q202=+11,5 (decimal comma), Q1 = -Q2, Q207=FAUTO. An expression
+// such as Q1 = Q1+0,5774 is edited in the text: the popup would rewrite only
+// its first term, and a partly read decimal-comma value kept its ",5".
+var Q_POPUP_LINE_RE = /^(\s*Q\d+)(?:\s*=\s*([+-]?(?:Q\d+|\d+(?:[.,]\d*)?|[.,]\d+)|FAUTO|FMAX|AUTO)|\s+(FAUTO|FMAX))(?=\s*(?:;|$))/i;
+
+// Returns true when the popup opened; the caller falls back to text editing.
 function openQPopup(lineIdx){
   var lines = codeEl.value.split('\n');
   var line = lines[lineIdx];
-  if(!line) return;
-  var m = line.match(/^\s*(Q\d+)\s*(?:=\s*([+-]?(?:Q\d+|[\d.]+)|FAUTO|FMAX|AUTO)|\s+(FAUTO|FMAX))/i);
-  if(!m) return;
+  if(!line) return false;
+  var m = line.match(Q_POPUP_LINE_RE);
+  if(!m) return false;
   // exit L field mode if active
   if(FM.active) exitFieldMode(true);
   _qPopupLine = lineIdx;
-  var qkey = m[1].toUpperCase();
+  var qkey = m[1].trim().toUpperCase();
   var qval = (m[2]||m[3]||'0').toUpperCase();
   var ci = line.indexOf(';');
   var label = ci>=0 ? line.slice(ci+1).trim() : '';
@@ -56,6 +64,7 @@ function openQPopup(lineIdx){
     _focusEditorControl(inp, function(){ return _qPopupLine>=0; });
     try{ inp.select(); }catch(e){}
   }
+  return true;
 }
 
 function closeQPopup(){
@@ -94,7 +103,7 @@ function qPanelConfirm(){
   if(codeEl && (_undoStack.length===0 || _undoStack[_undoStack.length-1]!==codeEl.value)) _undoPush();
   var lines = codeEl.value.split('\n');
   var line = lines[_qPopupLine];
-  line = line.replace(/^(\s*Q\d+)\s*(?:=\s*[+-]?(?:Q\d+|[\d.]+)|\s+FAUTO|\s*=\s*FAUTO|\s*=\s*FMAX|\s*=\s*AUTO)/i, function(match, p1){
+  line = line.replace(Q_POPUP_LINE_RE, function(match, p1){
     var prefix = p1.trimEnd();
     if(newVal==='FMAX') return prefix + '=+9999';
     if(newVal==='FAUTO') return prefix + ' FAUTO';

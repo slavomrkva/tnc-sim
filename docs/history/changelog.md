@@ -1253,3 +1253,55 @@ History through v0.845 is preserved in
 - Editing the program while Refine ran left its indicator and button busy; a
   stale job now releases them (worker progress/done/error and the fallback,
   whose new 50 ms delay had the same gap). `getLblAtLine()` accepts only numbers.
+
+## v1.015 — 2026-12-03 — 3D edge lines (GitHub #50) and audit 2026-11-26 fixes
+
+- The blank's outline lines are black (`EDGE_LINE_HEX`) instead of `0x3c3e42`.
+  They still hide at the first cut.
+- New screen-space edge pass in `core/render3d.js`: opaque lit meshes are drawn
+  once more into a target with view normal and 16-bit log depth, then a
+  full-screen overlay draws black at depth steps (nearer side) and at creases
+  over 65° whose both sides continue as faces. Mesh-edge lines were rejected:
+  `EdgesGeometry` at 35° blackened the voxel walls (45° Marching Cubes facets)
+  and took 1.8 s for a 960k-triangle Refine mesh.
+- Every 3D paint goes through `render3dFrame()` (loop, stock toggle, context
+  restore). The pass needs fragment `highp`; any error disables it and falls
+  back to the plain render.
+- Owner review: 1 px black lines were visible but harsh (jagged, broken);
+  a translucent highlight/shadow variant was too faint. Final: the edge test
+  writes a 0/1 mask target, and a narrow 3x3 filter blends it as black at 90%
+  (1.0 on a one-pixel line, 0.29 beside it, `uSide` 0.2), an even anti-aliased
+  line about 1.3 px wide that also closes single-pixel gaps. A 1.5 px tent
+  (0.5 beside the line) looked too thick to the owner.
+- The crease sample distance follows the mesh on screen: `VX.refineCell` (set
+  in `triggerRefine()`) once the Refine mesh replaced the chunks, otherwise the
+  live cell. A chamfer wider than one cell gets no line; the owner prefers the
+  plain colour band there. Settings → 3D edges On/Off (`tncSimEdges3d`);
+  off by default (owner, 2026-12-03), only a stored `on` enables it.
+- Desktop Chrome: 1.35 -> 2.0 ms per frame (860x676, 125k-triangle live mesh,
+  first version); 0.56 -> 0.78 ms (900x620, 878k-triangle Refine mesh, final).
+  All 59 Node test files pass. Not yet checked on a phone. Android port pending.
+- Audit 2026-11-26 (`audit_tncsim_org.md`, owner's file), confirmed in code
+  and fixed:
+  - H2 `core/qparam-panel.js`: one shared `Q_POPUP_LINE_RE` for open and
+    confirm, anchored before the comment and accepting a decimal comma. The
+    Angle Mill line `Q1 = Q1+0,5774` opened the popup with `Q1` and Done
+    wrote `Q1=+5+0,5774`; `Q202=+11,5` became `Q202=+6,5`. `openQPopup()`
+    returns false for an expression and the editor tap falls back to text
+    editing. The desktop Q-parameter panel accepted no `q` or `,`; both
+    handlers now map `q`→`Q`, `,`→`.`.
+  - M4 `core/help-popups.js`: `openHelp()` lists `q-high`, `CT` and the
+    APPR/DEP family (touch devices have no hover help).
+  - M5: `clearSimInfoPanel()` empties `#toolLegend`; `switchView('3d')`
+    shows it only with content.
+  - L3: a second finger clears the pending measure tap; About's external
+    links get `rel="noopener noreferrer"`.
+  - M2/L2: removed the unreferenced `l04-card.png`/`l04-slides.png`
+    (650 KB), `scripts/` added to `.assetsignore`, JSON-LD says 15 lessons,
+    `security.txt` has `Expires` and a mailto contact, About links
+    `/privacy.html`, which is now in the sitemap.
+  - Regression: `tests/audit-2026-11-26.test.js`; all 60 Node test files
+    pass. Not changed (open in TODO): H1 Android port, H3 legacy
+    `/api/report`, M1, M3, M6, L1, the Cycle 208 learn page, sitemap
+    `lastmod`, CSS layers and fonts.
+    `learnSolve()`'s password prompt is the owner's own helper, not a bug.

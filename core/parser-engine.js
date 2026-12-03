@@ -3826,6 +3826,8 @@ function triggerRefine(){
   }
   var nx=hiPlan.nx, ny=hiPlan.ny, nz=hiPlan.nz;
   var dx = w/(nx-1), dy = d/(ny-1), dz = h/(nz-1);
+  // Edge lines (render3d) sample one cell of the mesh on screen apart.
+  VX.refineCell = Math.max(dx, dy, dz);
 
   // Build tools map
   var toolsMap = {};

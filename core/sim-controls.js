@@ -81,7 +81,7 @@ function clearSimInfoPanel(){
   currentSpindleOn=false; currentCoolantOn=false;
   var el=document.getElementById('simInfoPanel'); if(el) el.style.display='none';
   var _sw=document.getElementById('staleSimWarning'); if(_sw) _sw.style.display='none';
-  var _leg=document.getElementById('toolLegend'); if(_leg) _leg.style.display='none';
+  var _leg=document.getElementById('toolLegend'); if(_leg){ _leg.innerHTML=''; _leg.style.display='none'; }
 }
 
 function loop(){
@@ -111,7 +111,7 @@ function loop(){
     else if(!pendingToolGroup.visible) pendingToolGroup.visible = true;
   }
   if(controls) controls.update();
-  renderer.render(scene, camera);
+  render3dFrame();
 }
 
 function ensurePrepared(){ if(dirty || !prog){ prepare(); } }
