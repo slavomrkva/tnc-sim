@@ -533,6 +533,7 @@ input.fbar-val::placeholder{color:var(--text3);opacity:1;}
 .fbar-sug{display:none;}
 .fbar-fmax{font-family:var(--mono);font-size:11px;background:none;border:1px solid var(--accent);color:var(--accent);border-radius:4px;padding:4px 8px;cursor:pointer;flex-shrink:0;}
 .fbar-fmax:hover{background:rgba(20,184,166,.1);}
+.fbar-fmax.sel{background:var(--accent);color:#fff;}
 .fbar-feedmode{font-family:var(--mono);font-size:11px;background:var(--bg);border:1px solid var(--accent);color:var(--accent);border-radius:4px;padding:4px 4px;cursor:pointer;flex-shrink:1;min-width:0;max-width:100px;}
 .fbar-feedmenu-wrap{position:relative;flex-shrink:0;}
 .fbar-feedmode-btn{min-width:58px;max-width:none;}

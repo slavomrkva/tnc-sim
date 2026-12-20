@@ -79,6 +79,11 @@
     `web/app.js`), Help list (`help-popups`), tool legend (`view2d`,
     `sim-controls`), measure pinch (`measure-tool`), About privacy link
     and `rel` (`theme-toast`).
+  - *v1.016:* shank/holder collisions, Step Back, breakpoints, timeline,
+    interactive XY toolpath, cross-section and Circle Ø, RND with arcs, FN 9–12,
+    Cycles 7, 8, 10, 247, 251–253, 220, 221. Touches every shared module of
+    the editor, parser and both views; `REFINE_WORKER_CODE` changed too, and
+    `index.html`, `web/styles.css` and `web/i18n.js` hold the new controls.
   - Port block by block: `editor-core`, `field-editing`, `parser-engine`,
     `program-autosave`, `bug-report` and `theme-toast` also differ on purpose or
     carry Android-only code. The CI oracle compares cutting results only, so green CI does not mean

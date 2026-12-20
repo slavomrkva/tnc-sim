@@ -143,21 +143,35 @@ function prepare(){
   updateScrubberUI();
 }
 
+// Index of the segment whose state the status displays show: the current one,
+// or the one just completed when paused — single source of truth.
+function simDisplayIndex(){
+  var progFrac = (typeof subProgress === 'number') ? subProgress : 0;
+  if(mode==='done') return sub.length - 1;
+  if(mode==='paused' && progFrac === 0 && subIndex > 0 && sub[subIndex - 1] && sub[subIndex - 1].blockIndex > 0)
+    return subIndex - 1;
+  return Math.min(subIndex, sub.length - 1);
+}
+
+// Active datum shift, mirroring and rotation, like the TRANS status display of
+// the control. Empty without a transformation.
+function simTransformText(tf){
+  if(!tf || tf.identity) return '';
+  var parts = [], num = function(v){ return (v<0?'-':'+') + qNumberText(Math.abs(Math.round(v*1000)/1000)); };
+  tf.order.forEach(function(type){
+    if(type==='shift') ['x','y','z'].forEach(function(a){ if(tf.shift[a]) parts.push(a.toUpperCase()+num(tf.shift[a])); });
+    else if(type==='mirror') parts.push(_simTr('sim.mirrored', 'mirrored')+(tf.mirror.x?' X':'')+(tf.mirror.y?' Y':''));
+    else parts.push('ROT'+num(tf.angle));
+  });
+  return 'TRANS ' + parts.join('  ');
+}
+
 function updateSimInfoPanel(){
   var el = document.getElementById('simInfoPanel');
   if(!el) return;
   if(mode==='idle' || !prog){ el.style.display='none'; return; }
 
-  // Read state directly from current (or just-completed when paused) segment — single source of truth
-  var _progFrac = (typeof subProgress === 'number') ? subProgress : 0;
-  var _scanIdx;
-  if(mode==='done'){
-    _scanIdx = sub.length - 1;
-  } else if(mode==='paused' && _progFrac === 0 && subIndex > 0 && sub[subIndex - 1] && sub[subIndex - 1].blockIndex > 0){
-    _scanIdx = subIndex - 1;
-  } else {
-    _scanIdx = Math.min(subIndex, sub.length - 1);
-  }
+  var _scanIdx = simDisplayIndex();
   var sm = (_scanIdx >= 0 && _scanIdx < sub.length) ? sub[_scanIdx] : null;
 
   // Tool number: from segment or fallback to currentToolNum
@@ -190,7 +204,8 @@ function updateSimInfoPanel(){
     }
     if(!_foundRc){
       if(_s.rc === 'RL' || _s.rc === 'RR' || _s.rc === 'R0'){
-        rcActive = _s.rc;
+        // The segment holds the physical side; show the programmed one.
+        rcActive = _s.trans && _s.trans.mirrored ? mirroredSide(_s.rc) : _s.rc;
         _foundRc = true;
       } else if(_s.toolNum && _s.toolNum !== tNum){
         rcActive = 'R0';
@@ -246,6 +261,8 @@ function updateSimInfoPanel(){
     modalParts.push('CC X' + _fmtCC(cc.x) + ' Y' + _fmtCC(cc.y));
   }
   lines.push('<span style="color:var(--text3);">' + toolEsc(modalParts.join('  ')) + '</span>');
+  var transText = simTransformText(sm && sm.trans);
+  if(transText) lines.push('<span class="sim-trans" style="color:#4a9eff;">' + toolEsc(transText) + '</span>');
 
   // Interactive Q-Watch pill + expandable readout
   var qSnaps = (prog && prog.qSnapshots) ? prog.qSnapshots : null;
@@ -479,6 +496,9 @@ function onStepBack(){
   }
   var curBlock = _currentSimBlockIdx();
   if(curBlock <= 0) return;
+  // M30 counts one block more, but its marker belongs to the block before it. So
+  // count from the last segment, otherwise the seek lands at the end again.
+  if(subIndex >= sub.length) curBlock = sub[sub.length - 1].blockIndex;
   var prevBlock = 0;
   var searchFrom = Math.min(subIndex - 1, sub.length - 1);
   if(typeof subProgress === 'number' && subProgress > 0 && subIndex < sub.length){

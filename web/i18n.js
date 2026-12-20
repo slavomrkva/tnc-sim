@@ -128,6 +128,7 @@
       'sim.runningTo': 'Läuft bis',
       'sim.noExecBlock': 'Kein ausführbarer Satz ab Cursor',
       'sim.mmPerTooth': 'mm/Zahn',
+      'sim.mirrored': 'gespiegelt',
       'sim.qWatchTitle': 'Aktive Q-Parameter anzeigen',
       'sim.qWatchEmpty': 'Keine Q-Parameter zugewiesen',
 

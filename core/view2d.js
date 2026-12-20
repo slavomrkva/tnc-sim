@@ -604,8 +604,16 @@ function updateStatus(msg, running){
   if(statusDot.className!==dotClass) statusDot.className = dotClass;
 }
 
+// The control shows the position in the coordinate system that is programmed,
+// so datum shift, mirroring and rotation are taken back (Klartext p. 87).
 function updatePos(){
-  posDisplay.textContent = 'X: '+toolPos.x.toFixed(3)+'  Y: '+toolPos.y.toFixed(3)+'  Z: '+toolPos.z.toFixed(3);
+  var seg = typeof simDisplayIndex==='function' && sub ? sub[simDisplayIndex()] : null;
+  var p = seg && seg.trans ? untransformPoint(seg.trans, toolPos) : toolPos;
+  posDisplay.textContent = 'X: '+posText(p.x)+'  Y: '+posText(p.y)+'  Z: '+posText(p.z);
+}
+
+function posText(v){
+  return (Math.round(v*1000)/1000 || 0).toFixed(3);
 }
 
 function updateToolLegend(){

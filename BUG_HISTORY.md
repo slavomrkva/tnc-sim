@@ -15,6 +15,29 @@ Newest first.
 
 ---
 
+## C68 — Step Back did nothing after a program with M30 had finished
+**Repo:** web `tnc-sim` v1.016 (`core/sim-controls.js`). **Fixed:** 2026-12-20,
+before the Step Back button was released.
+
+### Symptom
+After a run to the end, `◀ Back` stayed at the last block of every program
+that ends with `M30`. From any earlier block it worked.
+
+### Root cause
+`M30` adds one to the block counter, but its marker segment has the number of
+the block before it. At the end `_currentSimBlockIdx()` returns
+`prog.totalBlocks`, so `onStepBack()` found the last segment as the "previous"
+block, and seeking to that block is the end again.
+
+### Fix
+From the end, `onStepBack()` counts from the last segment's block. The counter
+itself is unchanged, because the timeline and the status text use it.
+
+### Verification
+`tests/sim-scrubber-qwatch-m2.test.js`, section 6: M30 in the motion block, on
+its own, after M9, and no M30; it fails without the fix. The older test only
+stepped back from the middle. Also checked with the real button in the browser.
+
 ## C60 — Guide lesson links opened a hidden Learn panel on mobile
 **Repo:** web `tnc-sim` v0.938. **Fixed:** 2026-07-31.
 

@@ -52,7 +52,7 @@ function updateLineNums(){
   if(typeof window._growCode==='function') window._growCode();
   var lines = codeEl.value.split('\n');
   var model = analyzeProgramRows(lines);
-  if(typeof _pruneBreakpoints === 'function') _pruneBreakpoints(model.blocks.length);
+  if(typeof _pruneBreakpoints === 'function') _pruneBreakpoints(model.blockCount);
   var blockNums = computeBlockNumbers(lines);
   var selectedRow = model.rows[_selectedLine];
   var selectedBlock = selectedRow ? selectedRow.blockIndex : null;
@@ -91,7 +91,7 @@ function updateLineNums(){
     html += '<div class="'+cls+'"'+bpAttrs+'>'+deleteBtn+bpDot+numLabel+'</div>';
   }
   lineNums.innerHTML = '<div style="padding:10px 0 200px;">' + html + '</div>';
-  blockCountEl.textContent = model.blocks.length + ' ' + t('editor.blocks', 'blocks');
+  blockCountEl.textContent = model.blockCount + ' ' + t('editor.blocks', 'blocks');
   var _progTitleEl = document.getElementById('progTitleName');
   // Header follows the document name (demo/import/export/clear), not the body's
   // BEGIN PGM name. Fall back to the parsed name only if _docName is unset.

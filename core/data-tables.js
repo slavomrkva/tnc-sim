@@ -63,12 +63,157 @@ var CYCLES = [
       {q:'Q351', def:'+1',    name:'Milling mode',         unit:'',        desc:'+1 or 0 = climb (down) milling, -1 = conventional (up) milling; spindle direction is taken into account'},
       {q:'Q370', def:'+1',    name:'Path overlap factor',  unit:'× R',     desc:'Radial stepover factor: Q370 × active tool radius; 0 = automatic path distribution'},
     ]
+  },
+  {
+    num: 251,
+    name: 'Rectangular Pocket',
+    desc: 'Roughs and finishes a rectangular pocket with corner radius.',
+    params: [
+      {q:'Q215', def:'+0',     name:'Machining operation',    unit:'',         desc:'0 = roughing and finishing, 1 = roughing only, 2 = finishing only (needs Q368 or Q369)'},
+      {q:'Q218', def:'+60',    name:'First side length',      unit:'mm',       desc:'Pocket length, parallel to X before the rotation'},
+      {q:'Q219', def:'+20',    name:'Second side length',     unit:'mm',       desc:'Pocket width, parallel to Y before the rotation'},
+      {q:'Q220', def:'+0',     name:'Corner radius',          unit:'mm',       desc:'Radius of the pocket corners — 0 = tool radius'},
+      {q:'Q368', def:'+0',     name:'Allowance for side',     unit:'mm',       desc:'Finishing allowance in the working plane — 0 = no side finishing'},
+      {q:'Q224', def:'+0',     name:'Angle of rotation',      unit:'deg',      desc:'Rotates the pocket about the tool position of the call'},
+      {q:'Q367', def:'+0',     name:'Pocket position',        unit:'',         desc:'Tool position of the call: 0 = center, 1 = lower left, 2 = lower right, 3 = upper right, 4 = upper left corner'},
+      {q:'Q207', def:'+500',   name:'Feed rate — milling',    unit:'mm/min',   desc:'Feed rate for milling (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q351', def:'+1',     name:'Milling mode',           unit:'',         desc:'+1 or 0 = climb (down) milling, -1 = conventional (up) milling; spindle direction is taken into account'},
+      {q:'Q201', def:'-20',    name:'Depth',                  unit:'mm',       desc:'Distance from the surface to the floor — negative (e.g. -20)'},
+      {q:'Q202', def:'+5',     name:'Plunging depth',         unit:'mm',       desc:'Infeed per cut — greater than 0; not more than LCUTS of the tool is used'},
+      {q:'Q369', def:'+0',     name:'Allowance for floor',    unit:'mm',       desc:'Finishing allowance in the tool axis — 0 = no floor finishing'},
+      {q:'Q206', def:'+150',   name:'Feed rate — plunge',     unit:'mm/min',   desc:'Feed rate for moving to depth (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q338', def:'+0',     name:'Infeed for finishing',   unit:'mm',       desc:'Infeed per cut when finishing the side — 0 = one infeed'},
+      {q:'Q200', def:'+2',     name:'Safety clearance',       unit:'mm',       desc:'Incremental distance above surface for rapid approach'},
+      {q:'Q203', def:'+0',     name:'Surface coordinate',     unit:'mm',       desc:'Absolute Z coordinate of workpiece surface'},
+      {q:'Q204', def:'+50',    name:'2nd safety clearance',   unit:'mm',       desc:'Incremental Z height for final retract after cycle'},
+      {q:'Q370', def:'+1',     name:'Path overlap factor',    unit:'× R',      desc:'Radial stepover factor: Q370 × active tool radius; 1.41 at most'},
+      {q:'Q366', def:'+0',     name:'Plunging strategy',      unit:'',         desc:'0 = vertical, 1 = helical, 2 = reciprocating; 0 is the only choice for a tool with ANGLE 0'},
+      {q:'Q385', def:'+500',   name:'Feed rate — finishing',  unit:'mm/min',   desc:'Feed rate for finishing side and floor (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q439', def:'+0',     name:'Feed rate reference',    unit:'',         desc:'0 = tool center path, 1 = cutting edge when finishing the side, 2 = also when finishing the floor, 3 = always'},
+    ]
+  },
+  {
+    num: 252,
+    name: 'Circular Pocket',
+    desc: 'Roughs and finishes a circular pocket.',
+    params: [
+      {q:'Q215', def:'+0',     name:'Machining operation',    unit:'',         desc:'0 = roughing and finishing, 1 = roughing only, 2 = finishing only (needs Q368 or Q369)'},
+      {q:'Q223', def:'+50',    name:'Circle diameter',        unit:'mm',       desc:'Diameter of the finished pocket'},
+      {q:'Q368', def:'+0',     name:'Allowance for side',     unit:'mm',       desc:'Finishing allowance in the working plane — 0 = no side finishing'},
+      {q:'Q207', def:'+500',   name:'Feed rate — milling',    unit:'mm/min',   desc:'Feed rate for milling (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q351', def:'+1',     name:'Milling mode',           unit:'',         desc:'+1 or 0 = climb (down) milling, -1 = conventional (up) milling; spindle direction is taken into account'},
+      {q:'Q201', def:'-20',    name:'Depth',                  unit:'mm',       desc:'Distance from the surface to the floor — negative (e.g. -20)'},
+      {q:'Q202', def:'+5',     name:'Plunging depth',         unit:'mm',       desc:'Infeed per cut — greater than 0; not more than LCUTS of the tool is used'},
+      {q:'Q369', def:'+0',     name:'Allowance for floor',    unit:'mm',       desc:'Finishing allowance in the tool axis — 0 = no floor finishing'},
+      {q:'Q206', def:'+150',   name:'Feed rate — plunge',     unit:'mm/min',   desc:'Feed rate for moving to depth (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q338', def:'+0',     name:'Infeed for finishing',   unit:'mm',       desc:'Infeed per cut when finishing the side — 0 = one infeed'},
+      {q:'Q200', def:'+2',     name:'Safety clearance',       unit:'mm',       desc:'Incremental distance above surface for rapid approach'},
+      {q:'Q203', def:'+0',     name:'Surface coordinate',     unit:'mm',       desc:'Absolute Z coordinate of workpiece surface'},
+      {q:'Q204', def:'+50',    name:'2nd safety clearance',   unit:'mm',       desc:'Incremental Z height for final retract after cycle'},
+      {q:'Q370', def:'+1',     name:'Path overlap factor',    unit:'× R',      desc:'Radial stepover factor: Q370 × active tool radius; 1.41 at most'},
+      {q:'Q366', def:'+0',     name:'Plunging strategy',      unit:'',         desc:'0 = vertical, 1 = helical; 0 is the only choice for a tool with ANGLE 0'},
+      {q:'Q385', def:'+500',   name:'Feed rate — finishing',  unit:'mm/min',   desc:'Feed rate for finishing side and floor (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q439', def:'+0',     name:'Feed rate reference',    unit:'',         desc:'0 = tool center path, 1 = cutting edge when finishing the side, 2 = also when finishing the floor, 3 = always'},
+    ]
+  },
+  {
+    num: 253,
+    name: 'Slot Milling',
+    desc: 'Roughs and finishes a straight slot.',
+    params: [
+      {q:'Q215', def:'+0',     name:'Machining operation',    unit:'',         desc:'0 = roughing and finishing, 1 = roughing only, 2 = finishing only (needs Q368 or Q369)'},
+      {q:'Q218', def:'+60',    name:'Slot length',            unit:'mm',       desc:'Whole slot length including both end arcs'},
+      {q:'Q219', def:'+10',    name:'Slot width',             unit:'mm',       desc:'Slot width — equal to the tool diameter = roughing only along the center'},
+      {q:'Q368', def:'+0',     name:'Allowance for side',     unit:'mm',       desc:'Finishing allowance in the working plane — 0 = no side finishing'},
+      {q:'Q374', def:'+0',     name:'Angle of rotation',      unit:'deg',      desc:'Rotates the slot about the tool position of the call'},
+      {q:'Q367', def:'+0',     name:'Slot position',          unit:'',         desc:'Tool position of the call: 0 = center, 1 = left end, 2 = center of the left arc, 3 = center of the right arc, 4 = right end'},
+      {q:'Q207', def:'+500',   name:'Feed rate — milling',    unit:'mm/min',   desc:'Feed rate for milling (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q351', def:'+1',     name:'Milling mode',           unit:'',         desc:'+1 or 0 = climb (down) milling, -1 = conventional (up) milling; spindle direction is taken into account'},
+      {q:'Q201', def:'-20',    name:'Depth',                  unit:'mm',       desc:'Distance from the surface to the floor — negative (e.g. -20)'},
+      {q:'Q202', def:'+5',     name:'Plunging depth',         unit:'mm',       desc:'Infeed per cut — greater than 0; not more than LCUTS of the tool is used'},
+      {q:'Q369', def:'+0',     name:'Allowance for floor',    unit:'mm',       desc:'Finishing allowance in the tool axis — 0 = no floor finishing'},
+      {q:'Q206', def:'+150',   name:'Feed rate — plunge',     unit:'mm/min',   desc:'Feed rate for moving to depth (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q338', def:'+0',     name:'Infeed for finishing',   unit:'mm',       desc:'Infeed per cut when finishing the side — 0 = one infeed'},
+      {q:'Q200', def:'+2',     name:'Safety clearance',       unit:'mm',       desc:'Incremental distance above surface for rapid approach'},
+      {q:'Q203', def:'+0',     name:'Surface coordinate',     unit:'mm',       desc:'Absolute Z coordinate of workpiece surface'},
+      {q:'Q204', def:'+50',    name:'2nd safety clearance',   unit:'mm',       desc:'Incremental Z height for final retract after cycle'},
+      {q:'Q366', def:'+0',     name:'Plunging strategy',      unit:'',         desc:'0 = vertical, 1 or 2 = reciprocating; 0 is the only choice for a tool with ANGLE 0'},
+      {q:'Q385', def:'+500',   name:'Feed rate — finishing',  unit:'mm/min',   desc:'Feed rate for finishing side and floor (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q439', def:'+0',     name:'Feed rate reference',    unit:'',         desc:'0 = tool center path, 1 = cutting edge when finishing the side, 2 = also when finishing the floor, 3 = always'},
+    ]
+  },
+  {
+    num: 220,
+    name: 'Polar Pattern',
+    desc: 'Runs the last machining cycle at points on a circle. Acts at once, without CYCL CALL.',
+    params: [
+      {q:'Q216', def:'+50',    name:'Center in 1st axis',     unit:'mm',       desc:'X coordinate of the pitch circle center'},
+      {q:'Q217', def:'+50',    name:'Center in 2nd axis',     unit:'mm',       desc:'Y coordinate of the pitch circle center'},
+      {q:'Q244', def:'+60',    name:'Pitch circle diameter',  unit:'mm',       desc:'Diameter of the circle with the points'},
+      {q:'Q245', def:'+0',     name:'Starting angle',         unit:'deg',      desc:'Angle of the first point, counted from the X axis'},
+      {q:'Q246', def:'+360',   name:'Stopping angle',         unit:'deg',      desc:'End of the arc with the points — not used when Q247 is not 0'},
+      {q:'Q247', def:'+0',     name:'Stepping angle',         unit:'deg',      desc:'Angle between two points — 0 = from Q245, Q246 and Q241; negative = clockwise'},
+      {q:'Q241', def:'+8',     name:'Number of repetitions',  unit:'',         desc:'Number of points'},
+      {q:'Q200', def:'+2',     name:'Safety clearance',       unit:'mm',       desc:'Incremental distance above surface for rapid approach'},
+      {q:'Q203', def:'+0',     name:'Surface coordinate',     unit:'mm',       desc:'Absolute Z coordinate of workpiece surface'},
+      {q:'Q204', def:'+50',    name:'2nd safety clearance',   unit:'mm',       desc:'Incremental Z height for final retract after cycle'},
+      {q:'Q301', def:'+1',     name:'Move to clearance',      unit:'',         desc:'Height between the machining positions: 0 = safety clearance, 1 = 2nd safety clearance'},
+      {q:'Q365', def:'+0',     name:'Type of traverse',       unit:'',         desc:'Move between the points: 0 = straight line, 1 = on the pitch circle'},
+    ]
+  },
+  {
+    num: 221,
+    name: 'Cartesian Pattern',
+    desc: 'Runs the last machining cycle at points in lines and columns. Acts at once, without CYCL CALL.',
+    params: [
+      {q:'Q225', def:'+15',    name:'Starting point in 1st axis', unit:'mm',       desc:'X coordinate of the first point'},
+      {q:'Q226', def:'+15',    name:'Starting point in 2nd axis', unit:'mm',       desc:'Y coordinate of the first point'},
+      {q:'Q237', def:'+10',    name:'Spacing in 1st axis',    unit:'mm',       desc:'Distance between the columns'},
+      {q:'Q238', def:'+8',     name:'Spacing in 2nd axis',    unit:'mm',       desc:'Distance between the lines'},
+      {q:'Q242', def:'+6',     name:'Number of columns',      unit:'',         desc:'Points in one line'},
+      {q:'Q243', def:'+4',     name:'Number of lines',        unit:'',         desc:'Number of lines'},
+      {q:'Q224', def:'+0',     name:'Angle of rotation',      unit:'deg',      desc:'Rotates the whole pattern about the starting point'},
+      {q:'Q200', def:'+2',     name:'Safety clearance',       unit:'mm',       desc:'Incremental distance above surface for rapid approach'},
+      {q:'Q203', def:'+0',     name:'Surface coordinate',     unit:'mm',       desc:'Absolute Z coordinate of workpiece surface'},
+      {q:'Q204', def:'+50',    name:'2nd safety clearance',   unit:'mm',       desc:'Incremental Z height for final retract after cycle'},
+      {q:'Q301', def:'+1',     name:'Move to clearance',      unit:'',         desc:'Height between the machining positions: 0 = safety clearance, 1 = 2nd safety clearance'},
+    ]
+  },
+  // Cycles 7, 8 and 10 have sub-blocks CYCL DEF 7.1, 7.2 ... instead of Q rows.
+  {
+    num: 7,
+    name: 'Datum Shift',
+    desc: 'Moves the datum for all following blocks. Acts at once, without CYCL CALL; X+0 Y+0 Z+0 resets it.',
+    params: [],
+    subBlocks: ['X+0', 'Y+0', 'Z+0']
+  },
+  {
+    num: 8,
+    name: 'Mirroring',
+    desc: 'Mirrors the working plane about the active datum. Acts at once; a sub-block without an axis resets it.',
+    params: [],
+    subBlocks: ['X']
+  },
+  {
+    num: 10,
+    name: 'Rotation',
+    desc: 'Rotates the working plane about the active datum. Acts at once; ROT+0 resets it.',
+    params: [],
+    subBlocks: ['ROT+0']
+  },
+  {
+    num: 247,
+    name: 'Presetting',
+    desc: 'Activates a preset and resets datum shift, mirroring and rotation.',
+    params: [
+      {q:'Q339', def:'+0',    name:'Preset number',        unit:'',        desc:'Number in the preset table, 0 to 65535; the simulator has one preset only'},
+    ]
   }
 ];
 
 var Q_FEED_PARAMS = []; // no FMAX on any cycle feed param
 
-var Q_FAUTO_PARAMS = ['Q206','Q207','Q208','Q209','Q212','Q213']; // all cycle feed params — FAUTO only
+var Q_FAUTO_PARAMS = ['Q206','Q207','Q208','Q209','Q212','Q213','Q385']; // all cycle feed params — FAUTO only
 
 var TOOL_CUT_COLORS = [
   [0.95, 0.55, 0.20], // tool 1: orange

@@ -163,7 +163,7 @@ function fieldAllowsIncremental(builderKey, field){
   if(!field || field.type!=='coord') return false;
   var p=String(field.p||'').toUpperCase();
   if(builderKey==='L') return /^[XYZABC]$/.test(p);
-  if(builderKey==='CC') return /^[XY]$/.test(p);
+  if(/^(?:CC|C|CR|CT)$/.test(builderKey)) return /^[XY]$/.test(p);
   if(builderKey==='P') return p==='PA';
   if(builderKey==='CP') return p==='PA'||p==='Z';
   if(/^APPR (?:LT|LN|CT|LCT)$/.test(builderKey)) return /^[XYZ]$/.test(p);
@@ -199,7 +199,7 @@ function toggleIncrementalToken(){
   var trimmed=line.trim();
   var coordRe=null;
   if(/^L\b/i.test(trimmed)) coordRe=/\bI?[XYZABC][+\-]?\d+(?:\.\d+)?/gi;
-  else if(/^CC\b/i.test(trimmed)) coordRe=/\bI?[XY][+\-]?\d+(?:\.\d+)?/gi;
+  else if(/^(?:CC|C|CR|CT)\b/i.test(trimmed)) coordRe=/\bI?[XY][+\-]?\d+(?:\.\d+)?/gi;
   else if(/^LP\b/i.test(trimmed)) coordRe=/\bI?PA[+\-]?\d+(?:\.\d+)?/gi;
   else if(/^CP\b/i.test(trimmed)) coordRe=/\b(?:I?PA|I?Z)[+\-]?\d+(?:\.\d+)?/gi;
   else return;

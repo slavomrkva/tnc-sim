@@ -1305,3 +1305,38 @@ History through v0.845 is preserved in
     `/api/report`, M1, M3, M6, L1, the Cycle 208 learn page, sitemap
     `lastmod`, CSS layers and fonts.
     `learnSolve()`'s password prompt is the owner's own helper, not a bug.
+
+## v1.016 — 2026-12-20 — simulation fidelity, debugging, contours, transformations, pocket cycles
+
+- Collisions: shank above `LCUTS` and holder contact, confirmed only from 0.25
+  cell depth; straight plunge with `RCUTS=0` and tapping without a pilot hole
+  are amber warnings. Cut code 254 marks collision cells. Live cutting and
+  `REFINE_WORKER_CODE` repeat the same logic.
+- Playback: `seekToBlock()` with Step Back, timeline scrubber, breakpoints in
+  the gutter and Run to cursor (F4); vc, fz, RL/RR, active cycle and Q-Watch in
+  the live panel. Segments carry `originLine` and `qSnapId`. From the program
+  end Step Back counts from the last segment (C68).
+- XY toolpath: zoom, pan, adaptive grid, datum, tool colours, nominal contour
+  (`prog.nominalSub`), cutter circle and selection in both directions with the
+  editor.
+- 3D: cross-section in X, Y and Z including the edge pass, view presets,
+  Ortho/Persp, Circle diameter from three points, snapping to programmed
+  floors in Measure.
+- Contours and flow: `RND` next to arcs (`_rndFit`), `IX`/`IY` and `LIN_Z` in
+  C, CR and CT, `CYCL CALL POS`, M89, `FN 9` to `FN 12`. `expandLblLines()` is
+  now an interpreter. New errors as on the control: `CHF` next to an arc, `RND`
+  before `CT`, `Z`/`IZ` in an arc block, M89/M99 under RL/RR.
+- Transformations: Cycles 7, 8, 10 and 247 combine in program order.
+  `placeSegment` maps every segment, so cycles and compensation stay in
+  programmed coordinates. Each `7.x` row has its own block number
+  (`model.blockCount`). Cycle 10 cancels RL/RR.
+- Cycles 251, 252 and 253 share `millPocket()`; 220 and 221 run at their
+  definition and replace Q200, Q203 and Q204 of the active cycle (NOTES rule
+  26). `RCUTS` stays the number of center-cutting teeth, so the plunging helix
+  uses the effective tool radius.
+- Seven new regression files; all 67 Node test files pass. Programs without
+  the new functions give the same segments and diagnostics as before in one-off
+  comparisons (3144 before/after transformations, 709 before/after pockets).
+- Not checked: a real phone (only a 375 px window in desktop Chromium), a real
+  TNC 640, and the German cycle names against a German manual. Android port
+  pending.

@@ -216,7 +216,7 @@ for(const [name, source] of [
   assert.match(source, /insertProgramBlock\(/, `${name} uses the shared insertion primitive`);
 }
 assert.match(panelsSource, /analyzeProgramRows\(lines\)/);
-assert.match(panelsSource, /model\.blocks\.length/);
+assert.match(panelsSource, /model\.blockCount/);
 assert.match(panelsSource, /var deleteBtn=rowBlock\s*\?/,
   'every logical block, including BEGIN/END, receives a gutter delete button');
 

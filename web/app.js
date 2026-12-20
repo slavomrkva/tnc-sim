@@ -2,7 +2,7 @@
 
 // ---- Version: single source of truth (see NOTES.md "Versioning") ----
 // Feeds the header badge, the About popup, and the bug-report info.
-var APP_VERSION = '1.015';
+var APP_VERSION = '1.016';
 (function(){
   var b = document.getElementById('verBadge');
   if(b) b.textContent = 'v' + APP_VERSION + ' · 3D';
@@ -141,7 +141,7 @@ var M_DEFS = [
   {m:'M13',  desc:'Spindle ON clockwise + Coolant ON'},
   {m:'M14',  desc:'Spindle ON counter-clockwise + Coolant ON'},
   {m:'M30',  desc:'End of program'},
-  {m:'M89',  desc:'Vacant function / modal cycle call (machine-dependent)'},
+  {m:'M89',  desc:'Modal cycle call after every positioning block, until M99 or a new CYCL DEF'},
   {m:'M91',  desc:'Coordinates referenced to machine datum, not workpiece origin'},
   {m:'M92',  desc:'Coordinates referenced to machine-builder reference point (e.g. tool change position)'},
   {m:'M94',  desc:'Reduce rotary axis display to a value below 360°'},
@@ -198,7 +198,7 @@ var M_DEFS_DE = {
   M13: 'Spindel EIN im Uhrzeigersinn + Kühlmittel EIN',
   M14: 'Spindel EIN gegen den Uhrzeigersinn + Kühlmittel EIN',
   M30: 'Programm-Ende',
-  M89: 'Freie Funktion / modaler Zyklusaufruf (maschinenabhängig)',
+  M89: 'Modaler Zyklusaufruf nach jedem Positioniersatz, bis M99 oder ein neuer CYCL DEF folgt',
   M91: 'Koordinaten bezogen auf Maschinen-Nullpunkt, nicht auf Werkstück-Nullpunkt',
   M92: 'Koordinaten bezogen auf den vom Maschinenhersteller festgelegten Bezugspunkt (z. B. Werkzeugwechselposition)',
   M94: 'Anzeige der Rundachse auf einen Wert unter 360° reduzieren',
@@ -326,12 +326,12 @@ var HELP_MAP = {
   'P':        {title:'P — Polar coordinates', desc:'Switches input to polar mode. PR = radius from CC; PA = absolute angle. Use I on PA for incremental IPA. Set CC first.', ex:'LP PR+30 PA+0\nLP IPA+60'},
   'I':        {title:'I — Incremental toggle', desc:'Toggles selected coordinate token between absolute (X+50) and incremental (IX+50). Incremental values are relative to the current position.', ex:'L X+50 F800'},
   'L':        {title:'L — Linear move', desc:'Moves the tool in a straight line to the given coordinates. Omit any axis to keep its current position. F sets feed in mm/min, FMAX is rapid traverse.', ex:'L X+50 Y+20 Z+0 F800'},
-  'C':        {title:'C — Circular arc (CC center)', desc:'Arc move around the last CC center point to the endpoint. DR+ = counter-clockwise, DR- = clockwise.', ex:'C X+80 Y+50 DR+ R30 F800'},
+  'C':        {title:'C — Circular arc (CC center)', desc:'Arc move around the last CC center point to the endpoint. DR+ = counter-clockwise, DR- = clockwise. IX/IY count from the last position. LIN_Z adds a simultaneous linear Z movement (helix).', ex:'C X+80 Y+50 DR+ F800\nC IX+20 IY+0 LIN_Z-5 DR-'},
   'CC':       {title:'CC — Circle center', desc:'Defines the center point for the next C arc or polar origin for LP/CP. IX/IY are relative to the last tool position. CC without coordinates takes the last position.', ex:'CC IX+10 IY+0'},
-  'CR':       {title:'CR — Circular arc (radius)', desc:'Arc defined by radius R. DR+ = CCW, DR- = CW. R+ selects an arc up to 180°, R- an arc greater than 180°.', ex:'CR X+60 Y+30 R+20 DR+ F800'},
-  'CT':       {title:'CT — Tangential arc', desc:'Arc tangent to the immediately preceding contour element. LIN_Z adds a simultaneous linear Z movement while tangency remains in the XY plane.', ex:'CT X+60 Y+70 LIN_Z-5 F800'},
-  'RND':      {title:'RND — Corner rounding', desc:'Inserts a rounding arc of radius R at the corner between the preceding and following contour blocks. An optional F applies only to the RND block.', ex:'RND R5 F150'},
-  'CHF':      {title:'CHF — Chamfer', desc:'Inserts a straight chamfer of the given length at the corner between two contour blocks. An optional F applies only to the CHF block.', ex:'CHF 2 F150'},
+  'CR':       {title:'CR — Circular arc (radius)', desc:'Arc defined by radius R. DR+ = CCW, DR- = CW. R+ selects an arc up to 180°, R- an arc greater than 180°. IX/IY count from the last position. LIN_Z adds a simultaneous linear Z movement.', ex:'CR X+60 Y+30 R+20 DR+ F800'},
+  'CT':       {title:'CT — Tangential arc', desc:'Arc tangent to the immediately preceding contour element. IX/IY count from the last position. LIN_Z adds a simultaneous linear Z movement while tangency remains in the XY plane.', ex:'CT X+60 Y+70 LIN_Z-5 F800'},
+  'RND':      {title:'RND — Corner rounding', desc:'Inserts a tangential rounding arc of radius R between two contour elements, straight lines or arcs. It cannot stand directly before CT. An optional F applies only to the RND block.', ex:'RND R5 F150'},
+  'CHF':      {title:'CHF — Chamfer', desc:'Inserts a straight chamfer of the given length at the corner between two straight lines. Next to an arc use RND. An optional F applies only to the CHF block.', ex:'CHF 2 F150'},
   'APPR/DEP': {title:'APPR/DEP — Approach and departure', desc:'Replaces the editor control strip with the APPR/DEP function family while leaving the program text visible. Select APPR or DEP, then LT, LN, CT or LCT; press APPR/DEP again to close the panel.', ex:'APPR LCT X+5 Y+5 R5 RL F300\nDEP LCT X-20 Y-20 R5 F1000'},
   'APPR LT':  {title:'APPR LT — Tangential straight approach', desc:'Moves from starting point PS to auxiliary point PH, then approaches first contour point PA on a tangent straight line of length LEN. R0, RL and RR are permitted.', ex:'APPR LT X+20 Y+20 Z-10 LEN15 RR F100'},
   'APPR LN':  {title:'APPR LN — Perpendicular straight approach', desc:'Approaches PA on a straight line of length LEN perpendicular to the first contour element. Requires RL or RR.', ex:'APPR LN X+10 Y+20 Z-10 LEN+15 RR F100'},
@@ -346,10 +346,20 @@ var HELP_MAP = {
   'BLK FORM': {title:'BLK FORM — Workpiece blank', desc:'Defines the raw stock as a rectangular box. 0.1 is the minimum corner, 0.2 is the maximum corner. Z+ is the top surface.', ex:'BLK FORM 0.1 Z X+0 Y+0 Z+0\nBLK FORM 0.2 X+100 Y+100 Z+20'},
   'TOOL CALL':{title:'TOOL CALL — Select tool', desc:'Activates a tool by number. Z = spindle axis. S = spindle speed in RPM. F = feed rate in mm/min.', ex:'TOOL CALL 1 Z S3000 F800'},
   'TOOL DEF': {title:'TOOL DEF — Pre-define tool', desc:'Pre-loads a tool into the magazine so it is ready for the next TOOL CALL without a full ATC cycle.', ex:'TOOL DEF 2'},
-  'CYCL DEF': {title:'CYCL DEF — Define cycle', desc:'Defines a fixed drilling/milling cycle with Q parameters. The cycle runs when CYCL CALL is executed at each hole position.', ex:'CYCL DEF 200 ;Drilling'},
-  'CYCL CALL':{title:'CYCL CALL — Execute cycle', desc:'Executes the last defined CYCL DEF at the current X/Y position. Move to the hole position with FMAX before calling.', ex:'L X+50 Y+50 FMAX\nCYCL CALL'},
+  'CYCL DEF': {title:'CYCL DEF — Define cycle', desc:'Defines a fixed drilling/milling cycle with Q parameters. The cycle runs when CYCL CALL is executed at each hole position. Cycles 7, 8, 10 and 247 change the coordinate system instead, Cycles 220 and 221 run the machining cycle on a pattern: they act at once and keep the machining cycle that is defined.', ex:'CYCL DEF 200 ;Drilling'},
+  'CYCL DEF 7': {title:'CYCL DEF 7 — Datum shift', desc:'Moves the datum for all following blocks. X, Y and Z count from the preset, IX, IY and IZ from the current shift. Axes that are not programmed keep their shift. X+0 Y+0 Z+0 resets it.', ex:'CYCL DEF 7.0 DATUM SHIFT\nCYCL DEF 7.1 X+60\nCYCL DEF 7.2 Y+40'},
+  'CYCL DEF 8': {title:'CYCL DEF 8 — Mirroring', desc:'Mirrors the working plane about the active datum. One mirrored axis reverses the machining direction: RL works like RR and DR+ like DR-. Two axes keep it. CYCL DEF 8.1 without an axis resets it.', ex:'CYCL DEF 8.0 MIRRORING\nCYCL DEF 8.1 X'},
+  'CYCL DEF 10': {title:'CYCL DEF 10 — Rotation', desc:'Rotates the working plane about the active datum, counterclockwise for positive angles. IROT adds to the current angle. It cancels an active RL/RR; move both X and Y afterwards. ROT+0 resets it. The order of Cycles 7, 8 and 10 matters: shift, then rotate turns about the shifted datum.', ex:'CYCL DEF 10.0 ROTATION\nCYCL DEF 10.1 ROT+35'},
+  'CYCL DEF 247': {title:'CYCL DEF 247 — Presetting', desc:'Activates a preset and resets datum shift, mirroring and rotation. The simulator has no preset table: every number means the X0 Y0 Z0 of the BLK FORM.', ex:'CYCL DEF 247 ;Presetting\n  Q339=+0 ;Preset number'},
+  'CYCL DEF 251': {title:'CYCL DEF 251 — Rectangular pocket', desc:'Mills a rectangular pocket: Q215 selects roughing, finishing or both. Q218 and Q219 are the sides, Q220 the corner radius, Q367 the tool position (0 = center). Finishing runs only with an allowance Q368 (side) or Q369 (floor). Q366 = 1 (helix) and 2 (back and forth) need a tool with ANGLE greater than 0.', ex:'CYCL DEF 251 ;Rectangular Pocket\n  Q215=+0\n  Q218=+60\n  Q219=+20\n  ...\nL X+50 Y+50 R0 FMAX M3 M99'},
+  'CYCL DEF 252': {title:'CYCL DEF 252 — Circular pocket', desc:'Mills a circular pocket with the diameter Q223 around the tool position. Operations, allowances and plunging as in Cycle 251; vertical plunging (Q366 = 0) needs a tool with ANGLE 0 or 90.', ex:'CYCL DEF 252 ;Circular Pocket\n  Q215=+0\n  Q223=+50\n  ...\nL X+50 Y+50 R0 FMAX M3 M99'},
+  'CYCL DEF 253': {title:'CYCL DEF 253 — Slot milling', desc:'Mills a straight slot: Q218 is the whole length, Q219 the width, Q374 the angle and Q367 the tool position (0 = center). A slot as wide as the tool is milled along its center only. With Q367 other than 0 the tool stays at the center of the left slot arc after the cycle.', ex:'CYCL DEF 253 ;Slot Milling\n  Q215=+0\n  Q218=+60\n  Q219=+10\n  ...\nL X+50 Y+50 R0 FMAX M3 M99'},
+  'CYCL DEF 220': {title:'CYCL DEF 220 — Polar pattern', desc:'Runs the last machining cycle at points on a circle, at once and without CYCL CALL. Q216 and Q217 are the center, Q244 the diameter, Q245 and Q246 the first and last angle, Q241 the number of points. Its Q200, Q203 and Q204 replace those of the machining cycle.', ex:'CYCL DEF 220 ;Polar Pattern\n  Q216=+50\n  Q217=+50\n  Q244=+60\n  ...'},
+  'CYCL DEF 221': {title:'CYCL DEF 221 — Cartesian pattern', desc:'Runs the last machining cycle at points in lines and columns, at once and without CYCL CALL. Q225 and Q226 are the first point, Q237 and Q238 the spacing, Q242 the columns, Q243 the lines, Q224 the rotation. Every second line runs backwards. Its Q200, Q203 and Q204 replace those of the machining cycle, its Q224 also that of Cycle 251.', ex:'CYCL DEF 221 ;Cartesian Pattern\n  Q225=+15\n  Q226=+15\n  Q237=+10\n  ...'},
+  'CYCL CALL':{title:'CYCL CALL — Execute cycle', desc:'Executes the last defined CYCL DEF at the current X/Y position. Move to the hole position with FMAX before calling. CYCL CALL POS moves to X, Y and Z itself; its Z shifts the workpiece surface of the cycle and its F applies only to that move.', ex:'L X+50 Y+50 FMAX\nCYCL CALL\nCYCL CALL POS X+80 Y+50 Z+0 FMAX'},
   'LBL':      {title:'LBL — Label (subroutine)', desc:'Marks the start of a subroutine block. LBL 0 marks the end. Labels can be called and repeated with CALL LBL.', ex:'LBL 1\n... moves ...\nLBL 0'},
   'CALL LBL': {title:'CALL LBL — Call label', desc:'Executes a labeled subroutine. REP N repeats it N times (1 REP = 2 executions total).', ex:'CALL LBL 1 REP 5'},
+  'FN 9':     {title:'FN 9 to FN 12 — Conditional jump', desc:'Jumps to a label if the condition is true, otherwise the next block follows. FN 9 = equal (EQU) or IS DEFINED / IS UNDEFINED, FN 10 = not equal (NE), FN 11 = greater than (GT), FN 12 = less than (LT).', ex:'FN 12: IF +Q1 LT +5 GOTO LBL 1\nFN 9: IF +Q2 EQU +0 GOTO LBL 9'},
   'M0':       {title:'M0 — Program stop', desc:'Pauses the program. Press Run to continue. Useful for checking tool position or changing fixtures.', ex:'M0 ; Check position'},
   'M3':       {title:'M3 — Spindle ON clockwise', desc:'Starts the spindle rotating clockwise (standard for right-hand tools). Use after TOOL CALL.', ex:'M3'},
   'M4':       {title:'M4 — Spindle ON counter-clockwise', desc:'Starts the spindle rotating counter-clockwise. Used for left-hand tools.', ex:'M4'},
@@ -389,9 +399,9 @@ var HELP_MAP = {
   'tt-DR':      {title:'DR — Radius oversize (mm)', desc:'Table DR = physical oversize of the real MILL tool (cuts wider). DR in a TOOL CALL = programmed allowance, ADDED to the table value; it offsets only the tool PATH (RL/RR, cycles) while the physical cut stays the same — e.g. TOOL CALL DR+0.2 leaves 0.2 mm finishing stock on the wall, exactly like the real control. DRILL/REAMER: never reshapes the cut. COUNTERSINK: does NOT reshape the cone — path offset only (RL/RR, CYCL DEF 208). Pair with DL = -DR/tan(T-ANGLE/2) so the cone\u2019s own edge meets that offset path.', ex:'TOOL CALL 1 Z S3000 F800 DR+0.1'},
   'tt-DR2':     {title:'DR2 — R2 oversize (mm)', desc:'Delta value added to the corner radius R2 — the same idea as DR, but for the rounded corner of a toroidal / ball-nose cutter.', ex:''},
   'tt-CUT':     {title:'CUT — Number of teeth', desc:'Reference number of cutting edges (flutes). It is stored and exported but does not change calculations or cut geometry in the simulator.', ex:''},
-  'tt-RCUTS':   {title:'RCUTS — Center-cutting teeth', desc:'Number of cutting edges that reach the tool center. Cycle 208 permits direct axial boring only when RCUTS is greater than 0; a MILL tool with RCUTS 0 that plunges vertically into solid stock raises a warning.', ex:''},
+  'tt-RCUTS':   {title:'RCUTS — Center-cutting teeth', desc:'Number of cutting edges that reach the tool center. Cycle 208 permits direct axial boring only when RCUTS is greater than 0, Cycles 251 to 253 then also plunge where the room is short; a MILL tool with RCUTS 0 that plunges vertically into solid stock raises a warning.', ex:''},
   'tt-LCUTS':   {title:'LCUTS — Tooth length (mm)', desc:'MILL: cutting-edge length along the tool axis — how far up the flutes cut (full ball-nose auto-uses R2). DRILL/REAMER: the real cutting/flute height, no link to R or T-ANGLE (rule of thumb: ~6\u00d7 diameter for a standard drill). The shank above LCUTS does not cut: stock it touches turns red with a collision warning (not checked for the automatic ball-nose value). COUNTERSINK: required, together with T-ANGLE — sets the tool\u2019s max diameter for simulation: \u00d8 = 2\u00d7LCUTS\u00d7tan(T-ANGLE/2), measured from the imaginary sharp apex (independent of R).', ex:''},
-  'tt-ANGLE':   {title:'ANGLE — Max ramp angle (°)', desc:'Maximum helical plunge / ramp-in angle. In Cycle 208 a non-zero value limits the programmed Q334 descent per revolution.', ex:''},
+  'tt-ANGLE':   {title:'ANGLE — Max ramp angle (°)', desc:'Maximum helical plunge / ramp-in angle. In Cycle 208 a non-zero value limits the programmed Q334 descent per revolution. Cycles 251 to 253 use it for helical and reciprocating plunging (Q366 = 1 or 2).', ex:''},
   'tt-TANGLE':  {title:'T-ANGLE — Tool point angle (°)', desc:'Full included angle of a pointed tool tip — drill 118° (default for new DRILL tools), center drill 142°, countersink/chamfer — any angle (required, together with LCUTS). 0 disables the conical tip (flat end mill / ball nose). DRILL: point widens up to the real R, then a constant-R shank. COUNTERSINK: widens from R (usually \u22480.001) up to the LCUTS-derived max diameter.', ex:''},
   'tt-PITCH':   {title:'PITCH — Thread pitch (mm)', desc:'Optional Tool Table pitch for taps. When non-zero, Cycle 209 requires |Q239| to match it before generating a synchronized tapping path.', ex:'PITCH 1.25 for an M8×1.25 tap'},
   'tt-TL':      {title:'TL — Tool locked', desc:'When set, TOOL CALL cannot use this tool. If RT names an unlocked replacement, the simulator uses it automatically; otherwise validation stops the run.', ex:''},
@@ -429,12 +439,12 @@ var HELP_MAP_DE = {
   'P':        {title:'P — Polarkoordinaten', desc:'Schaltet in den Polarmodus. PR ist der Radius, PA der absolute Winkel; I auf PA erzeugt den inkrementalen Winkel IPA. Zuerst CC setzen.'},
   'I':        {title:'I — Inkremental umschalten', desc:'Schaltet den gewählten Koordinaten-Token zwischen absolut (X+50) und inkremental (IX+50) um. Inkrementale Werte beziehen sich auf die aktuelle Position.'},
   'L':        {title:'L — Gerade', desc:'Verfährt das Werkzeug geradlinig zu den angegebenen Koordinaten. Weggelassene Achsen behalten ihre Position. F setzt den Vorschub in mm/min, FMAX ist Eilgang.'},
-  'C':        {title:'C — Kreisbahn (um CC)', desc:'Kreisbewegung um den zuletzt gesetzten CC-Mittelpunkt zum Endpunkt. DR+ = gegen den Uhrzeigersinn, DR− = im Uhrzeigersinn.'},
+  'C':        {title:'C — Kreisbahn (um CC)', desc:'Kreisbewegung um den zuletzt gesetzten CC-Mittelpunkt zum Endpunkt. DR+ = gegen den Uhrzeigersinn, DR− = im Uhrzeigersinn. IX/IY zählen ab der letzten Position. LIN_Z überlagert eine lineare Z-Bewegung (Helix).'},
   'CC':       {title:'CC — Kreismittelpunkt', desc:'Legt Mittelpunkt bzw. Pol fest. IX/IY beziehen sich auf die letzte Werkzeugposition; CC ohne Koordinaten übernimmt diese Position.'},
-  'CR':       {title:'CR — Kreisbahn (Radius)', desc:'Kreisbahn über den Radius R definiert. DR+ = gegen den Uhrzeigersinn, DR− = im Uhrzeigersinn. R+ wählt einen Bogen bis 180°, R− einen Bogen über 180°.'},
-  'CT':       {title:'CT — Tangentiale Kreisbahn', desc:'Kreisbahn, die tangential an das unmittelbar vorhergehende Konturelement anschließt. LIN_Z überlagert eine lineare Z-Bewegung; die Tangentialität bleibt in der XY-Ebene.'},
-  'RND':      {title:'RND — Ecken-Runden', desc:'Fügt einen Rundungsbogen mit Radius R zwischen die benachbarten Kontursätze ein. Ein optionales F gilt nur im RND-Satz.'},
-  'CHF':      {title:'CHF — Fase', desc:'Fügt eine gerade Fase der angegebenen Länge zwischen zwei Kontursätze ein. Ein optionales F gilt nur im CHF-Satz.'},
+  'CR':       {title:'CR — Kreisbahn (Radius)', desc:'Kreisbahn über den Radius R definiert. DR+ = gegen den Uhrzeigersinn, DR− = im Uhrzeigersinn. R+ wählt einen Bogen bis 180°, R− einen Bogen über 180°. IX/IY zählen ab der letzten Position. LIN_Z überlagert eine lineare Z-Bewegung.'},
+  'CT':       {title:'CT — Tangentiale Kreisbahn', desc:'Kreisbahn, die tangential an das unmittelbar vorhergehende Konturelement anschließt. IX/IY zählen ab der letzten Position. LIN_Z überlagert eine lineare Z-Bewegung; die Tangentialität bleibt in der XY-Ebene.'},
+  'RND':      {title:'RND — Ecken-Runden', desc:'Fügt einen tangentialen Rundungsbogen mit Radius R zwischen zwei Konturelemente ein, Geraden oder Kreisbögen. Direkt vor CT ist er nicht möglich. Ein optionales F gilt nur im RND-Satz.'},
+  'CHF':      {title:'CHF — Fase', desc:'Fügt eine gerade Fase der angegebenen Länge zwischen zwei Geraden ein. Neben einem Kreisbogen RND verwenden. Ein optionales F gilt nur im CHF-Satz.'},
   'APPR/DEP': {title:'APPR/DEP — Anfahren und Wegfahren', desc:'Ersetzt die Bedienleiste des Editors durch die APPR/DEP-Funktionsfamilie, während der Programmtext sichtbar bleibt. APPR oder DEP und danach LT, LN, CT oder LCT wählen; erneutes Drücken von APPR/DEP schließt die Auswahl.'},
   'APPR LT':  {title:'APPR LT — Tangentiales Anfahren auf einer Geraden', desc:'Fährt von PS über PH und nähert PA tangential auf einer Geraden der Länge LEN. R0, RL und RR sind erlaubt.'},
   'APPR LN':  {title:'APPR LN — Senkrechtes Anfahren auf einer Geraden', desc:'Nähert PA auf einer Geraden der Länge LEN senkrecht zum ersten Konturelement. Erfordert RL oder RR.'},
@@ -449,10 +459,20 @@ var HELP_MAP_DE = {
   'BLK FORM': {title:'BLK FORM — Rohteil', desc:'Definiert das Rohteil als rechteckigen Quader. 0.1 ist die MIN-Ecke, 0.2 die MAX-Ecke. Z+ ist die Oberfläche.'},
   'TOOL CALL':{title:'TOOL CALL — Werkzeug-Aufruf', desc:'Ruft ein Werkzeug über die Nummer auf. Z = Spindelachse. S = Spindeldrehzahl in U/min. F = Vorschub in mm/min.'},
   'TOOL DEF': {title:'TOOL DEF — Werkzeug vordefinieren', desc:'Lädt ein Werkzeug ins Magazin vor, damit es ohne vollen Werkzeugwechsel für den nächsten TOOL CALL bereitsteht.'},
-  'CYCL DEF': {title:'CYCL DEF — Zyklus definieren', desc:'Definiert einen festen Bohr-/Fräszyklus mit Q-Parametern. Der Zyklus läuft, wenn er mit CYCL CALL an jeder Bohrposition aufgerufen wird.'},
-  'CYCL CALL':{title:'CYCL CALL — Zyklus aufrufen', desc:'Führt den zuletzt definierten CYCL DEF an der aktuellen X/Y-Position aus. Vor dem Aufruf mit FMAX auf die Bohrposition fahren.'},
+  'CYCL DEF': {title:'CYCL DEF — Zyklus definieren', desc:'Definiert einen festen Bohr-/Fräszyklus mit Q-Parametern. Der Zyklus läuft, wenn er mit CYCL CALL an jeder Bohrposition aufgerufen wird. Die Zyklen 7, 8, 10 und 247 ändern stattdessen das Koordinatensystem, 220 und 221 führen den Bearbeitungszyklus auf einem Muster aus: Sie wirken sofort, der definierte Bearbeitungszyklus bleibt erhalten.'},
+  'CYCL DEF 7': {title:'CYCL DEF 7 — Nullpunkt-Verschiebung', desc:'Verschiebt den Nullpunkt für alle folgenden Sätze. X, Y und Z beziehen sich auf den Bezugspunkt, IX, IY und IZ auf die aktuelle Verschiebung. Nicht programmierte Achsen behalten ihre Verschiebung. X+0 Y+0 Z+0 setzt sie zurück.'},
+  'CYCL DEF 8': {title:'CYCL DEF 8 — Spiegelung', desc:'Spiegelt die Bearbeitungsebene am aktiven Nullpunkt. Eine gespiegelte Achse kehrt den Umlaufsinn um: RL wirkt wie RR und DR+ wie DR-. Bei zwei Achsen bleibt er erhalten. CYCL DEF 8.1 ohne Achse setzt die Spiegelung zurück.'},
+  'CYCL DEF 10': {title:'CYCL DEF 10 — Drehung', desc:'Dreht die Bearbeitungsebene um den aktiven Nullpunkt, positive Winkel gegen den Uhrzeigersinn. IROT addiert zum aktuellen Winkel. Eine aktive RL/RR wird aufgehoben; danach X und Y verfahren. ROT+0 setzt die Drehung zurück. Die Reihenfolge der Zyklen 7, 8 und 10 zählt: Erst verschieben, dann drehen heißt Drehung um den verschobenen Nullpunkt.'},
+  'CYCL DEF 247': {title:'CYCL DEF 247 — Bezugspunkt setzen', desc:'Aktiviert einen Bezugspunkt und setzt Nullpunkt-Verschiebung, Spiegelung und Drehung zurück. Der Simulator hat keine Bezugspunkt-Tabelle: Jede Nummer bedeutet X0 Y0 Z0 der BLK FORM.'},
+  'CYCL DEF 251': {title:'CYCL DEF 251 — Rechtecktasche', desc:'Fräst eine Rechtecktasche: Q215 wählt Schruppen, Schlichten oder beides. Q218 und Q219 sind die Seiten, Q220 der Eckenradius, Q367 die Werkzeugposition (0 = Mitte). Geschlichtet wird nur mit Aufmaß Q368 (Seite) oder Q369 (Tiefe). Q366 = 1 (Helix) und 2 (pendelnd) brauchen ein Werkzeug mit ANGLE größer als 0.'},
+  'CYCL DEF 252': {title:'CYCL DEF 252 — Kreistasche', desc:'Fräst eine Kreistasche mit dem Durchmesser Q223 um die Werkzeugposition. Umfang, Aufmaße und Eintauchen wie in Zyklus 251; senkrechtes Eintauchen (Q366 = 0) braucht ein Werkzeug mit ANGLE 0 oder 90.'},
+  'CYCL DEF 253': {title:'CYCL DEF 253 — Nutenfräsen', desc:'Fräst eine gerade Nut: Q218 ist die Gesamtlänge, Q219 die Breite, Q374 die Drehlage und Q367 die Werkzeugposition (0 = Mitte). Eine Nut in Werkzeugbreite wird nur entlang der Mitte gefräst. Bei Q367 ungleich 0 bleibt das Werkzeug nach dem Zyklus im Zentrum des linken Nutkreises.'},
+  'CYCL DEF 220': {title:'CYCL DEF 220 — Muster Kreis', desc:'Führt den letzten Bearbeitungszyklus an Punkten auf einem Kreis aus, sofort und ohne CYCL CALL. Q216 und Q217 sind die Mitte, Q244 der Durchmesser, Q245 und Q246 der erste und letzte Winkel, Q241 die Anzahl. Q200, Q203 und Q204 ersetzen die Werte des Bearbeitungszyklus.'},
+  'CYCL DEF 221': {title:'CYCL DEF 221 — Muster Linien', desc:'Führt den letzten Bearbeitungszyklus an Punkten in Zeilen und Spalten aus, sofort und ohne CYCL CALL. Q225 und Q226 sind der erste Punkt, Q237 und Q238 die Abstände, Q242 die Spalten, Q243 die Zeilen, Q224 die Drehlage. Jede zweite Zeile läuft rückwärts. Q200, Q203 und Q204 ersetzen die Werte des Bearbeitungszyklus, Q224 auch den Wert von Zyklus 251.'},
+  'CYCL CALL':{title:'CYCL CALL — Zyklus aufrufen', desc:'Führt den zuletzt definierten CYCL DEF an der aktuellen X/Y-Position aus. Vor dem Aufruf mit FMAX auf die Bohrposition fahren. CYCL CALL POS fährt X, Y und Z selbst an; Z verschiebt die Werkstück-Oberfläche des Zyklus, F gilt nur für diese Anfahrt.'},
   'LBL':      {title:'LBL — Label (Unterprogramm)', desc:'Markiert den Beginn eines Unterprogramms. LBL 0 markiert das Ende. Labels lassen sich mit CALL LBL aufrufen und wiederholen.'},
   'CALL LBL': {title:'CALL LBL — Label aufrufen', desc:'Führt ein Unterprogramm mit Label aus. REP N wiederholt es N-mal (1 REP = insgesamt 2 Ausführungen).'},
+  'FN 9':     {title:'FN 9 bis FN 12 — Bedingter Sprung', desc:'Springt zu einem Label, wenn die Bedingung erfüllt ist, sonst folgt der nächste Satz. FN 9 = gleich (EQU) oder IS DEFINED / IS UNDEFINED, FN 10 = ungleich (NE), FN 11 = größer (GT), FN 12 = kleiner (LT).'},
   'M0':       {title:'M0 — Programm-Halt', desc:'Hält das Programm an. Zum Fortsetzen Start drücken. Nützlich zum Prüfen der Werkzeugposition oder für einen Spannmittelwechsel.'},
   'M3':       {title:'M3 — Spindel EIN im Uhrzeigersinn', desc:'Startet die Spindel im Uhrzeigersinn (Standard für rechtsschneidende Werkzeuge). Nach TOOL CALL verwenden.'},
   'M4':       {title:'M4 — Spindel EIN gegen den Uhrzeigersinn', desc:'Startet die Spindel gegen den Uhrzeigersinn. Für linksschneidende Werkzeuge.'},
@@ -492,9 +512,9 @@ var HELP_MAP_DE = {
   'tt-DR':      {title:'DR — Aufmaß Radius (mm)', desc:'Tabellen-DR = physisches Aufmaß des realen FRÄSERS (schneidet breiter). DR im TOOL CALL = programmiertes Aufmaß, ADDIERT zum Tabellenwert; es versetzt nur die Werkzeug-BAHN (RL/RR, Zyklen), der physische Schnitt bleibt gleich — z. B. TOOL CALL DR+0.2 lässt 0,2 mm Schlichtaufmaß an der Wand stehen, genau wie an der echten Steuerung. BOHRER/REIBAHLE: verändert den Schnitt nie. SENKER: verformt den Kegel NICHT — nur Bahnversatz (RL/RR, CYCL DEF 208). Kombiniere mit DL = −DR/tan(T-ANGLE/2), damit die Kegelkante genau auf diese versetzte Bahn trifft.'},
   'tt-DR2':     {title:'DR2 — Aufmaß R2 (mm)', desc:'Delta-Wert, der zum Eckenradius R2 addiert wird — dasselbe Prinzip wie DR, aber für die gerundete Ecke eines Torus-/Kugelfräsers.'},
   'tt-CUT':     {title:'CUT — Anzahl der Schneiden', desc:'Referenzzahl der Schneiden. Wird gespeichert und exportiert, ändert im Simulator aber weder Berechnungen noch Schnittgeometrie.'},
-  'tt-RCUTS':   {title:'RCUTS — über Mitte schneidende Schneiden', desc:'Anzahl der Schneiden, die bis zur Werkzeugmitte reichen. Zyklus 208 erlaubt direktes axiales Eintauchen nur, wenn RCUTS größer als 0 ist; ein Fräser mit RCUTS 0, der senkrecht ins volle Material eintaucht, löst eine Warnung aus.'},
+  'tt-RCUTS':   {title:'RCUTS — über Mitte schneidende Schneiden', desc:'Anzahl der Schneiden, die bis zur Werkzeugmitte reichen. Zyklus 208 erlaubt direktes axiales Eintauchen nur, wenn RCUTS größer als 0 ist, die Zyklen 251 bis 253 tauchen dann auch bei wenig Platz ein; ein Fräser mit RCUTS 0, der senkrecht ins volle Material eintaucht, löst eine Warnung aus.'},
   'tt-LCUTS':   {title:'LCUTS — Schneidenlänge (mm)', desc:'FRÄSER: Schneidenlänge entlang der Werkzeugachse — wie weit die Schneiden hochschneiden (voller Kugelfräser nutzt automatisch R2). BOHRER/REIBAHLE: die reale Schneiden-/Nuthöhe, ohne Bezug zu R oder T-ANGLE (Faustregel: ~6× Durchmesser bei einem Standardbohrer). Der Schaft oberhalb von LCUTS schneidet nicht: berührtes Material wird rot und als Kollision gemeldet (nicht beim automatischen Kugelfräser-Wert). SENKER: erforderlich, zusammen mit T-ANGLE — legt den Maximaldurchmesser für die Simulation fest: Ø = 2×LCUTS×tan(T-ANGLE/2), gemessen ab der gedachten scharfen Spitze (unabhängig von R).'},
-  'tt-ANGLE':   {title:'ANGLE — Max. Eintauchwinkel (°)', desc:'Maximaler Winkel für helikales Eintauchen / Rampen. In Zyklus 208 begrenzt ein Wert ≠ 0 die programmierte Q334-Zustellung pro Umdrehung.'},
+  'tt-ANGLE':   {title:'ANGLE — Max. Eintauchwinkel (°)', desc:'Maximaler Winkel für helikales Eintauchen / Rampen. In Zyklus 208 begrenzt ein Wert ≠ 0 die programmierte Q334-Zustellung pro Umdrehung. Die Zyklen 251 bis 253 nutzen ihn zum helixförmigen und pendelnden Eintauchen (Q366 = 1 oder 2).'},
   'tt-TANGLE':  {title:'T-ANGLE — Spitzenwinkel (°)', desc:'Voller Spitzenwinkel eines spitzen Werkzeugs — Bohrer 118° (Standard für neue BOHRER), Zentrierbohrer 142°, Senker/Fase — beliebiger Winkel (erforderlich, zusammen mit LCUTS). 0 deaktiviert die kegelige Spitze (Schaftfräser / Kugelfräser). BOHRER: Spitze weitet sich bis zum realen R, dann konstanter Schaft-R. SENKER: weitet sich von R (meist ≈0,001) bis zum aus LCUTS abgeleiteten Maximaldurchmesser.'},
   'tt-PITCH':   {title:'PITCH — Gewindesteigung (mm)', desc:'Optionale Gewindesteigung der Werkzeugtabelle für Gewindebohrer. Bei einem Wert ≠ 0 verlangt Zyklus 209, dass |Q239| damit übereinstimmt, bevor eine synchronisierte Gewindebohrbahn erzeugt wird.'},
   'tt-TL':      {title:'TL — Werkzeug gesperrt', desc:'Wenn gesetzt, kann TOOL CALL dieses Werkzeug nicht verwenden. Nennt RT ein entsperrtes Ersatzwerkzeug, nutzt der Simulator es automatisch; sonst stoppt die Prüfung den Ablauf.'},
@@ -746,6 +766,7 @@ var BUILDERS = {
   'C':  {title:'C — circular arc', fields:[
     {p:'X', prompt:'End point X', type:'coord', opt:true},
     {p:'Y', prompt:'End point Y', type:'coord', opt:true},
+    {p:'LIN_Z', prompt:'Superimposed linear Z end coordinate', type:'coord', opt:true},
     {p:'DR',prompt:'Rotation direction', type:'dr', opt:false},
     {p:'F', prompt:'Feed rate', type:'feed', opt:true},
     {p:'', prompt:'Radius compensation', type:'rc', opt:true},
@@ -759,6 +780,7 @@ var BUILDERS = {
   'CR': {title:'CR — arc by radius', fields:[
     {p:'X', prompt:'End point X', type:'coord', opt:true},
     {p:'Y', prompt:'End point Y', type:'coord', opt:true},
+    {p:'LIN_Z', prompt:'Superimposed linear Z end coordinate', type:'coord', opt:true},
     {p:'R', prompt:'Radius', type:'num', opt:false},
     {p:'DR',prompt:'Rotation direction', type:'dr', opt:false},
     {p:'F', prompt:'Feed rate', type:'feed', opt:true},
@@ -1313,7 +1335,8 @@ if(codeEl){
   // digits + type new ones, or just type at the caret) stays allowed within
   // a single line, since that's how individual parameters get edited — but
   // it's blocked if it would insert a newline (Enter), since splitting a
-  // locked line in two would corrupt the cycle's fixed line count. No
+  // locked line in two would corrupt the cycle's fixed line count. In the
+  // sub-block rows of CYCL DEF 7, 8 and 10 the values may also be deleted. No
   // toast/popup — a blocked keystroke just silently does nothing.
   codeEl.addEventListener('beforeinput', function(e){
     var type = e.inputType || '';
@@ -1424,6 +1447,15 @@ if(codeEl){
       }
     }
     if(!touchesLocked) return;
+
+    // The values of CYCL DEF 7.1, 8.1 or 10.1 have no fixed Q parameters, so
+    // they may be deleted inside their row; its start and line count stay.
+    if(isDeletion && idxStart===idxEnd && model.rows[idxStart].kind==='subblock'){
+      var subHead = lines[idxStart].match(/^\s*CYCL\s+DEF\s+\d+\.\d+\s?/i);
+      var delFrom = s===en && type==='deleteContentBackward' ? s-1 : s;
+      var oneStep = s!==en || type==='deleteContentBackward' || type==='deleteContentForward';
+      if(subHead && oneStep && delFrom >= lineStartOffset(idxStart)+subHead[0].length) return;
+    }
 
     if(isDeletion||touchesStructural){ e.preventDefault(); return; }
 
@@ -1968,6 +2000,7 @@ codeEl.addEventListener('click', function(e){
       try{ codeEl.setSelectionRange(ls+commandEnd, ls+commandEnd); }catch(e){}
       var _pastInfo=getCaretLine();
       if(_pastInfo){ saveLastSel(); enterFieldModeOnLine(_pastInfo); return; }
+      if(openQPopup(lineIdxNow)){ saveLastSel(); return; } // sub-block of CYCL DEF 7, 8, 10
     }
     var _afterCommandCaret=ci<0 ? lineEnd : ls+hitPosInLine;
     try{ codeEl.setSelectionRange(_afterCommandCaret,_afterCommandCaret); }catch(e){}
@@ -2014,6 +2047,8 @@ codeEl.addEventListener('click', function(e){
       openToolDefEdit(lineIdxNow); return;
     }
   }
+  // Sub-block of CYCL DEF 7, 8 or 10 → value or axis popup
+  if(openQPopup(lineIdxNow)) return;
   // Command with a builder → field editor
   var info = getCaretLine();
   if(info){ enterFieldModeOnLine(info); return; }

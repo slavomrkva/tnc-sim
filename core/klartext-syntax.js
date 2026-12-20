@@ -21,8 +21,9 @@ function _synHighlightLine(line, cycleState){
 
   // Cycle block: CYCL DEF starts it, indented Qnnn=... lines continue it,
   // CYCL CALL is always its own (and closes any open block); anything else closes it.
+  // Cycles with sub-blocks (CYCL DEF 7.0, 7.1) have no Q parameter rows.
   if(/^CYCL\s+DEF\b/i.test(trimmed)){
-    cycleState.v = true;
+    cycleState.v = !/^CYCL\s+DEF\s+\d+\.\d/i.test(trimmed);
     return _synLineWithColor(line, 'syn-cycle');
   }
   if(/^CYCL\s+CALL\b/i.test(trimmed)){
@@ -37,7 +38,8 @@ function _synHighlightLine(line, cycleState){
   if(/^TOOL\s+CALL\b/i.test(trimmed)){
     return _synLineWithColor(line, 'syn-tool');
   }
-  if(/^LBL\s+\d+/i.test(trimmed) || /^CALL\s+LBL\b/i.test(trimmed)){
+  // Labels, their calls and the conditional jumps FN 9 to FN 12.
+  if(/^LBL\s*\d+/i.test(trimmed) || /^CALL\s+LBL(?:\s|\d|$)/i.test(trimmed) || /^FN\s*(?:9|1[0-2])\s*:/i.test(trimmed)){
     return _synLineWithColor(line, 'syn-lbl');
   }
   if(/^;/.test(trimmed)){

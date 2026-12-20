@@ -425,4 +425,29 @@ for (const key of ['toolbar.stepBack', 'toolbar.runToCursor', 'sim.block', 'sim.
   assert.ok(i18nSrc.includes(`'${key}':`), `web/i18n.js defines German translation for ${key}`);
 }
 
+// ── 6. Step Back after the end ──
+// M30 counts one block more than the last segment has, so the first click must
+// count from that segment instead of seeking to the end again.
+for (const [label, end] of [
+  ['M30 in the last motion block', ['L Z+50 R0 FMAX M30']],
+  ['M30 on its own', ['L Z+50 R0 FMAX', 'M30']],
+  ['M9 and M30', ['L Z+50 R0 FMAX', 'M9', 'M30']], // M9 is a step of its own
+  ['no M30', ['L Z+50 R0 FMAX']]
+]) {
+  const h = makeHarness([
+    'BEGIN PGM BACK MM', 'BLK FORM 0.1 Z X+0 Y+0 Z-20', 'BLK FORM 0.2 X+100 Y+100 Z+0',
+    'TOOL CALL 1 Z S3000 F400', 'L X+50 Y+50 Z+5 R0 FMAX M3', 'L Z-2 F100', 'L X+70'
+  ].concat(end, 'END PGM BACK MM').join('\n'));
+  h.prepare();
+  h.seekToBlock(h.prog.totalBlocks);
+  assert.strictEqual(h.mode, 'done', `${label}: at the end`);
+  const last = h.sub[h.sub.length - 1].blockIndex;
+  for (const [block, x, z] of [[4, 70, 50], [3, 70, -2], [2, 50, -2], [1, 50, 5]].filter(([n]) => n < last)) {
+    h.onStepBack();
+    assert.strictEqual(h.mode, 'paused', `${label}: Back leaves the end`);
+    assert.strictEqual(h._currentSimBlockIdx(), block, `${label}: one block back`);
+    assert.deepStrictEqual([h.toolPos.x, h.toolPos.z], [x, z], `${label}: tool position after block ${block}`);
+  }
+}
+
 console.log('sim-scrubber-qwatch-m2: seek, Step Back, scrubber, breakpoints, Run-to-Cursor, vc/fz, and Q-Watch passed');

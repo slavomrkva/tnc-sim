@@ -1,91 +1,193 @@
 // parser-engine -- web implementation; Android port intentionally deferred until acceptance.
 
+// FN 9..FN 12 (If-then jumps). TNC 640 Klartext Programming 10/2023, pp. 289-291.
+// Returns null for any other block, {error:msg} for a faulty jump block, else
+// the parsed condition. Operands are numbers or Q references with a sign.
+var FN_JUMP_OPERATOR={9:'EQU',10:'NE',11:'GT',12:'LT'};
+function parseFnJump(u){
+  var head=u.match(/^FN\s*(9|1[0-2])\s*:\s*(.*)$/);
+  if(!head) return null;
+  var fn=parseInt(head[1],10), name='FN '+fn, rest=head[2].trim();
+  var example=name+': IF +Q1 '+FN_JUMP_OPERATOR[fn]+' +Q2 GOTO LBL 1';
+  var target=rest.match(/\s*GOTO\s*LBL\s*(.*)$/);
+  if(!target) return {error:'Faulty block \u2014 expected: '+example};
+  if(!/^\d+$/.test(target[1]))
+    return {error:/^(?:"|QS)/.test(target[1])?
+      name+': label names and QS labels are not supported by the simulator \u2014 use a label number':
+      'Faulty block \u2014 expected: '+example};
+  var label=parseInt(target[1],10);
+  if(label<1||label>65535) return {error:name+': the jump label must be within 1..65535'};
+  var cond=rest.slice(0,target.index);
+  var defined=cond.match(/^IF\s*[+-]?Q(\d+)\s+IS\s+(UNDEFINED|DEFINED)$/);
+  if(defined&&fn===9) return {fn:fn,label:String(label),a:'Q'+defined[1],op:defined[2]};
+  var operand='([+-]?(?:Q\\d+|\\d+(?:\\.\\d*)?|\\.\\d+))';
+  var compare=cond.match(new RegExp('^IF\\s*'+operand+'\\s*(EQU|NE|GT|LT)\\s*'+operand+'$'));
+  if(!compare||compare[2]!==FN_JUMP_OPERATOR[fn]) return {error:'Faulty block \u2014 expected: '+example};
+  return {fn:fn,label:String(label),a:compare[1],op:compare[2],b:compare[3]};
+}
+
+// Returns {jump:true|false}, or {error:msg} when an operand has no value.
+function evaluateFnJump(jump,qVars){
+  if(jump.op==='UNDEFINED'||jump.op==='DEFINED'){
+    var value=qVars[parseInt(jump.a.slice(1),10)];
+    var isDefined=value!==undefined&&!isNaN(value);
+    return {jump:jump.op==='DEFINED'?isDefined:!isDefined};
+  }
+  var a=inspectQExpr(jump.a,qVars), b=inspectQExpr(jump.b,qVars);
+  if(!a.ok||!b.ok) return {error:'FN '+jump.fn+': '+(a.ok?b.msg:a.msg)};
+  return {jump:jump.op==='EQU'?a.value===b.value:jump.op==='NE'?a.value!==b.value:
+    jump.op==='GT'?a.value>b.value:a.value<b.value};
+}
+
+var EXPANDED_BLOCK_LIMIT=200000;
+// Cycles whose Q parameters stand in the rows below CYCL DEF.
+var CYCLE_WITH_Q_ROWS=/^CYCL DEF (?:200|201|208|209|220|221|247|251|252|253)\b/;
+var CYCLE_Q_ROW=/^Q\d+\s*(?:=|\s+(?:AUTO|FAUTO|FMAX))/i;
+var SUPPORTED_CYCLES='7, 8, 10, 200, 201, 208, 209, 220, 221, 247, 251, 252, 253';
+
+// Runs the program flow (LBL, CALL LBL, FN 9..12) and returns the NC blocks in
+// the order in which they execute. Each entry has the text, srcLine (the
+// outermost CALL LBL line for a called block), originLine (the block itself)
+// and cycleBreak when a removed flow block ends a CYCL DEF parameter list.
+// Q values are tracked here only because a jump condition can depend on them.
 function expandLblLines(lines, issues){
-  var lblDefs={};
-  var sectionBodiesByCallLine={};
-  var openLabels=[];
+  var lineCount=lines.length, rows=[], li, k;
+  var called={}, jumpTargets={}, labelLine={}, hasJumps=false, endLine=-1;
 
-  function addToOpenLabels(entry,exceptIndex){
-    for(var oi=0;oi<openLabels.length;oi++){
-      if(oi!==exceptIndex) openLabels[oi].body.push(entry);
-    }
+  // One report per line and message: a block in a loop fails on every pass.
+  var reported={};
+  function report(line,msg){
+    if(!issues||reported[line+'|'+msg]) return;
+    reported[line+'|'+msg]=true; issues.push({line:line,sev:'err',msg:msg});
   }
 
-  for(var li=0;li<lines.length;li++){
-    var lu2=normalizeNcBlockWhitespace(lines[li].trim().replace(/;.*$/,'').trim().toUpperCase());
-    if(/^LBL\s+0(?:\s|$)/.test(lu2)){
-      if(openLabels.length) openLabels.pop();
-    } else if(/^LBL\s+\d+/.test(lu2)){
-      var lm=lu2.match(/^LBL\s+(\d+)/);
-      if(lm){
-        var marker={text:lines[li],srcLine:li};
-        addToOpenLabels(marker,-1);
-        var opened={number:lm[1],body:[]};
-        openLabels.push(opened);
-        lblDefs[lm[1]]=opened.body;
-      }
+  for(li=0;li<lineCount;li++){
+    var u=normalizeNcBlockWhitespace(lines[li].trim().replace(/;.*$/,'').trim().toUpperCase());
+    var row={u:u,kind:'text'}, m;
+    if(/^LBL\s+0(?:\s|$)/.test(u)) row.kind='lbl0';
+    else if((m=u.match(/^LBL\s+(\d+)/))){ row.kind='lbl'; row.label=m[1]; labelLine[m[1]]=li; }
+    else if(/^LBL\s/.test(u)) row.kind='skip';
+    else if(/^CALL LBL/.test(u)){
+      m=u.match(/^CALL LBL\s+(\d+)(?:\s+REP\s*([+-]?\d+))?\s*$/);
+      row.kind=m?'call':'skip';
+      if(m){ row.label=m[1]; row.hasRep=m[2]!==undefined; row.reps=m[2]?parseInt(m[2],10):1; called[m[1]]=true; }
     } else {
-      var sectionEnd=lu2.match(/^CALL LBL\s+(\d+)\s+REP\s*([+-]?\d+)\s*$/);
-      var matchingOpen=-1;
-      if(sectionEnd){
-        for(var si=openLabels.length-1;si>=0;si--){
-          if(openLabels[si].number===sectionEnd[1]){ matchingOpen=si; break; }
-        }
+      var jump=parseFnJump(u);
+      if(jump){
+        row.kind='skip';
+        if(jump.error) report(li,jump.error);
+        else { row.kind='jump'; row.jump=jump; jumpTargets[jump.label]=true; hasJumps=true; }
+      } else if(/^END PGM\b/.test(u)) endLine=li;
+    }
+    rows.push(row);
+  }
+
+  // Static label ranges [start,end). LBL 0 closes the innermost open label; a
+  // matching CALL LBL n REPk closes its program-section repeat. A label that
+  // is only a jump address opens no range, so it never takes the LBL 0 of the
+  // subprogram around it.
+  var ranges={}, sectionByCall={}, open=[];
+  for(li=0;li<lineCount;li++){
+    var r=rows[li];
+    if(r.kind==='lbl0'){ if(open.length) open.pop().end=li; }
+    else if(r.kind==='lbl'){
+      if(jumpTargets[r.label]&&!called[r.label]) continue;
+      var opened={number:r.label,start:li+1,end:lineCount};
+      open.push(opened); ranges[r.label]=opened;
+    } else if(r.kind==='call'&&r.hasRep){
+      for(k=open.length-1;k>=0;k--) if(open[k].number===r.label){
+        open[k].end=li; sectionByCall[li]=open[k]; open.splice(k,1); break;
       }
-      if(matchingOpen>=0){
-        // Program-section repeat: the matching CALL LBL ... REPn is the end
-        // boundary. This is distinct from a subprogram ending at LBL 0.
-        sectionBodiesByCallLine[li]=openLabels[matchingOpen].body.slice();
-        addToOpenLabels({text:lines[li],srcLine:li},matchingOpen);
-        openLabels.splice(matchingOpen,1);
-      } else {
-        addToOpenLabels({text:lines[li],srcLine:li},-1);
-      }
+    } else if(r.kind==='jump'&&labelLine[r.jump.label]===undefined)
+      report(li,'Label number not allocated \u2014 LBL '+r.jump.label+' missing');
+  }
+
+  var expandedLines=[], qVars={}, inCycle=false, cycleBreak=false;
+  var stack=[], pc=0, executed=0, steps=0, lastJump=-1;
+
+  function limitReached(line){
+    if(lastJump<0){
+      report(line,'Expanded label calls exceed the simulator limit of '+EXPANDED_BLOCK_LIMIT+' blocks \u2014 remaining calls ignored');
+      return;
+    }
+    // A truncated endless loop must not look like a complete program.
+    var msg='Program executes more than '+EXPANDED_BLOCK_LIMIT+' blocks \u2014 endless loop? Check the condition of the FN 9 to FN 12 jump';
+    report(lastJump,msg);
+    expandedLines=[];
+    expandedLines.endlessLoop={line:lastJump,msg:msg};
+  }
+
+  // The same assignment rules as in parseProgramBounded.
+  function trackQ(row){
+    if(row.q===undefined){
+      var text=row.u.replace(/^FN\s*[0-4]\s*:/,'').trim(), assign=text.match(/^Q(\d+)\s*=\s*(.+)/);
+      row.q=assign?{number:parseInt(assign[1],10),expr:assign[2].trim()}:null;
+      row.cycleDef=CYCLE_WITH_Q_ROWS.test(text);
+      row.qLine=/^Q\d+\s*(?:=|\s+(?:AUTO|FAUTO|FMAX))/.test(text);
+      row.ends=/^(?:M\d|(?:L|C|CR|CT|LP|CP|DEP|CYCL CALL)\b)/.test(text)&&/\bM(?:2|30)\b/.test(text);
+    }
+    var wasInCycle=inCycle;
+    inCycle=row.cycleDef||(inCycle&&row.qLine);
+    if(row.q&&!wasInCycle){
+      var result=inspectQExpr(row.q.expr,qVars);
+      qVars[row.q.number]=result.ok?result.value:NaN;
     }
   }
 
-  var expandedLines=[];
-  var expansionLimitReported=false;
-  function pushExpanded(text,srcLine,originLine){
-    if(expandedLines.length>=200000){
-      if(issues&&!expansionLimitReported){
-        issues.push({line:srcLine,sev:'err',msg:'Expanded label calls exceed the simulator limit of 200000 blocks — remaining calls ignored'});
-        expansionLimitReported=true;
-      }
-      return false;
+  function jumpTo(target){
+    while(stack.length){
+      var frame=stack[stack.length-1];
+      if(target>=frame.from-1&&target<frame.end) break;
+      if(frame.section){ stack.pop(); continue; } // leaving a repeat ends it
+      // The return address stays: the next LBL 0 after the target returns.
+      frame.from=target+1; frame.end=lineCount; frame.toProgramEnd=true;
+      for(var n=target+1;n<lineCount;n++) if(rows[n].kind==='lbl0'){ frame.end=n; frame.toProgramEnd=false; break; }
+      break;
     }
-    expandedLines.push({text:text,srcLine:srcLine,originLine:originLine!==undefined?originLine:srcLine});
-    return true;
+    pc=target;
   }
 
-  function processEntry(entry,outputSrcLine,depth){
-    var lu3=normalizeNcBlockWhitespace(entry.text.trim().replace(/;.*$/,'').trim().toUpperCase());
-    if(/^LBL\s/.test(lu3)) return true;
-    if(/^CALL LBL/.test(lu3)){
-      var cm2=lu3.match(/^CALL LBL\s+(\d+)(?:\s+REP\s*([+-]?\d+))?\s*$/);
-      if(!cm2) return true;
-      var lnum=cm2[1], reps=cm2[2]?parseInt(cm2[2]):1;
-      if(reps<1||reps>65534){
-        if(issues) issues.push({line:outputSrcLine,sev:'err',msg:'REP must be within 1..65534 — label call ignored'});
-        return true;
-      }
-      if(depth>=32){
-        if(issues) issues.push({line:outputSrcLine,sev:'err',msg:'Nested label calls exceed the simulator limit of 32 levels — label call ignored'});
-        return true;
-      }
-      var lbody=sectionBodiesByCallLine[entry.srcLine]||lblDefs[lnum]||[];
-      for(var ri=0;ri<reps;ri++){
-        for(var bi=0;bi<lbody.length;bi++){
-          if(!processEntry(lbody[bi],outputSrcLine,depth+1)) return false;
-        }
-      }
-      return true;
+  while(true){
+    var top=stack.length?stack[stack.length-1]:null;
+    if(++steps>EXPANDED_BLOCK_LIMIT*20){ limitReached(top?stack[0].callLine:Math.min(pc,lineCount-1)); break; }
+    if(pc>=(top?top.end:lineCount)){
+      if(!top||top.toProgramEnd) break;
+      if(--top.reps>0){ pc=top.from=top.body.start; top.end=top.body.end; }
+      else { pc=top.returnTo; stack.pop(); }
+      continue;
     }
-    return pushExpanded(entry.text,outputSrcLine,entry.srcLine);
-  }
-
-  for(var ti=0;ti<lines.length;ti++){
-    if(!processEntry({text:lines[ti],srcLine:ti},ti,0) && expandedLines.length>=200000) break;
+    var at=pc++, current=rows[at], outLine=stack.length?stack[0].callLine:at;
+    if(current.kind!=='text'){ inCycle=false; cycleBreak=true; }
+    if(current.kind==='call'){
+      if(current.reps<1||current.reps>65534){
+        report(outLine,'REP must be within 1..65534 \u2014 label call ignored'); continue;
+      }
+      if(stack.length>=32){
+        report(outLine,'Nested label calls exceed the simulator limit of 32 levels \u2014 label call ignored'); continue;
+      }
+      var body=sectionByCall[at]||ranges[current.label];
+      if(body) stack.push({body:body,from:body.start,end:body.end,reps:current.reps,returnTo:pc,
+        section:!!sectionByCall[at],callLine:outLine,toProgramEnd:false}), pc=body.start;
+    } else if(current.kind==='jump'){
+      lastJump=at;
+      if(++executed>EXPANDED_BLOCK_LIMIT){ limitReached(outLine); break; }
+      var verdict=evaluateFnJump(current.jump,qVars);
+      if(verdict.error) report(at,verdict.error+' \u2014 jump not executed');
+      else if(verdict.jump&&labelLine[current.jump.label]!==undefined) jumpTo(labelLine[current.jump.label]);
+    } else if(current.kind==='text'){
+      if(++executed>EXPANDED_BLOCK_LIMIT){ limitReached(outLine); break; }
+      var entry={text:lines[at],srcLine:outLine,originLine:at};
+      if(cycleBreak){ entry.cycleBreak=true; cycleBreak=false; }
+      expandedLines.push(entry);
+      if(hasJumps){
+        trackQ(current);
+        // Blocks behind M2/M30 never run, and a jump there could loop forever.
+        if(current.ends){
+          if(endLine<at) break;
+          stack=[]; pc=endLine;
+        } else if(at===endLine&&stack.length) break;
+      }
+    }
   }
   return expandedLines;
 }
@@ -167,9 +269,287 @@ function cycleArcSegments(radius){
   return Math.max(32,2*Math.ceil(Math.PI/step));
 }
 
+// End point of a Cartesian arc block (C, CR, CT). Omitted axes keep the start
+// coordinate; IX/IY count from the last programmed position.
+function cartesianArcEnd(text,from){
+  function axis(name,start){
+    var inc=text.match(new RegExp('(?:^|\\s)I'+name+'([+-]?\\d+\\.?\\d*)'));
+    if(inc) return {set:true,incremental:true,value:start===null?null:start+parseFloat(inc[1])};
+    var abs=text.match(new RegExp('(?:^|\\s)'+name+'([+-]?\\d+\\.?\\d*)'));
+    return abs?{set:true,incremental:false,value:parseFloat(abs[1])}:{set:false,incremental:false,value:start};
+  }
+  var x=axis('X',from.x), y=axis('Y',from.y);
+  var lin=text.match(/(?:^|\s)LIN_Z([+-]?\d+\.?\d*)/);
+  return {x:x.value,y:y.value,z:lin?parseFloat(lin[1]):from.z,programmed:x.set||y.set,
+    incremental:x.incremental||y.incremental};
+}
+
+// ---------- Coordinate transformations: Cycles 7, 8, 10 and 247 ----------
+// Cycles manual pp. 240-246 and 255-256. The result depends on the order in
+// which the cycles are programmed (Klartext manual pp. 84, 407), so a transform
+// keeps its active types in that order. Redefining an active type replaces its
+// values at its place; a type reset to zero leaves the order.
+// Workpiece position = m * programmed position + t, with m=[xx,xy,yx,yy].
+var NO_TRANSFORM=buildTransform([],{x:0,y:0,z:0},{x:false,y:false},0);
+
+function buildTransform(order,shift,mirror,angle){
+  var m=[1,0,0,1], t={x:0,y:0,z:0};
+  for(var i=0;i<order.length;i++){
+    if(order[i]==='shift'){
+      t.x+=m[0]*shift.x+m[1]*shift.y; t.y+=m[2]*shift.x+m[3]*shift.y; t.z+=shift.z;
+    } else if(order[i]==='mirror'){
+      if(mirror.x){ m[0]=-m[0]; m[2]=-m[2]; }
+      if(mirror.y){ m[1]=-m[1]; m[3]=-m[3]; }
+    } else {
+      var quarter=Math.round(angle/90), right=Math.abs(angle-quarter*90)<1e-9, rad=angle*Math.PI/180;
+      var c=right?[1,0,-1,0][((quarter%4)+4)%4]:Math.cos(rad), s=right?[0,1,0,-1][((quarter%4)+4)%4]:Math.sin(rad);
+      m=[m[0]*c+m[1]*s,m[1]*c-m[0]*s,m[2]*c+m[3]*s,m[3]*c-m[2]*s];
+    }
+  }
+  return {order:order,shift:shift,mirror:mirror,angle:angle,m:m,t:t,
+    identity:!order.length,mirrored:m[0]*m[3]-m[1]*m[2]<0};
+}
+
+// One transformation type with new values; everything else stays.
+function redefineTransform(base,type,value){
+  var shift=type==='shift'?value:base.shift, mirror=type==='mirror'?value:base.mirror;
+  var angle=type==='rotation'?value%360:base.angle;
+  if(Math.abs(angle)<1e-9||Math.abs(angle)>360-1e-9) angle=0;
+  var active=type==='shift'?!!(shift.x||shift.y||shift.z):type==='mirror'?mirror.x||mirror.y:angle!==0;
+  var order=base.order.slice(), at=order.indexOf(type);
+  if(active&&at<0) order.push(type);
+  if(!active&&at>=0) order.splice(at,1);
+  return order.length?buildTransform(order,shift,mirror,angle):NO_TRANSFORM;
+}
+
+function sameTransform(a,b){
+  return a===b||(a.order.join()===b.order.join()&&a.angle===b.angle&&
+    a.shift.x===b.shift.x&&a.shift.y===b.shift.y&&a.shift.z===b.shift.z&&
+    a.mirror.x===b.mirror.x&&a.mirror.y===b.mirror.y);
+}
+
+function transformPoint(tf,p){
+  return {x:tf.m[0]*p.x+tf.m[1]*p.y+tf.t.x,y:tf.m[2]*p.x+tf.m[3]*p.y+tf.t.y,z:p.z+tf.t.z};
+}
+
+// m is orthogonal, so its transpose is the inverse.
+function untransformVector(tf,v){
+  return {x:tf.m[0]*v.x+tf.m[2]*v.y,y:tf.m[1]*v.x+tf.m[3]*v.y};
+}
+
+function untransformPoint(tf,p){
+  var v=untransformVector(tf,{x:p.x-tf.t.x,y:p.y-tf.t.y});
+  return {x:v.x,y:v.y,z:p.z-tf.t.z};
+}
+
+// A contour element at its place on the workpiece. The id, kind and source line
+// stay, so radius compensation works on it like on any programmed element.
+// Mirroring one axis reverses the direction of rotation.
+function placeGeom(tf,g){
+  var out={id:g.id,type:g.type,kind:g.kind,srcLine:g.srcLine,from:transformPoint(tf,g.from),to:transformPoint(tf,g.to)};
+  if(g.type==='arc'){
+    var center=transformPoint(tf,{x:g.cx,y:g.cy,z:0}), xAxis=Math.atan2(tf.m[2],tf.m[0]), dir=tf.mirrored?-1:1;
+    out.cx=center.x; out.cy=center.y; out.r=g.r; out.a0=xAxis+dir*g.a0; out.sweep=dir*g.sweep;
+  }
+  return out;
+}
+
+function mirroredSide(side){
+  return side==='RL'?'RR':side==='RR'?'RL':side;
+}
+
+// Reads one row of Cycle 7, 8 or 10 for the validator and the simulation. open
+// is the definition begun by the .0 row; every sub-block acts at once, always
+// relative to the state before the .0 row, so X+0 in 7.1 cannot drop the place
+// of the shift before 7.2 is read. Returns null for any other block, else
+// {open, next, issues}: next is the new transform, missing in a faulty row.
+function readTransformRow(u,open,current){
+  var head=u.match(/^CYCL DEF (7|8|10)(?:\.(\d+))?(?:\s+(.*))?$/);
+  if(!head) return null;
+  var cycle=parseInt(head[1],10), sub=head[2]===undefined?-1:parseInt(head[2],10), rest=head[3]||'';
+  var name='CYCL DEF '+cycle, issues=[], row={cycle:cycle,open:null,next:null,issues:issues};
+  var example=cycle===7?'CYCL DEF 7.1 X+10':cycle===8?'CYCL DEF 8.1 X':'CYCL DEF 10.1 ROT+45';
+  function report(sev,msg){ issues.push({sev:sev,msg:msg}); }
+  if(sub<0){
+    report('err','Faulty block \u2014 expected: '+name+'.0, followed by '+example);
+    return row;
+  }
+  if(sub===0){
+    row.open={cycle:cycle,last:0,base:current,shift:{x:current.shift.x,y:current.shift.y,z:current.shift.z},seen:{},example:example};
+    return row;
+  }
+  if(!open||open.cycle!==cycle||sub!==open.last+1){
+    report('err',name+'.'+sub+' must directly follow '+name+'.'+(sub-1));
+    if(open&&open.cycle===cycle){ open.last=sub; row.open=open; }
+    return row;
+  }
+  row.open=open; open.last=sub;
+  if(cycle!==7&&sub>1){ report('err',name+' has only the sub-block '+name+'.1'); return row; }
+  var tokens=rest?rest.split(/\s+/):[];
+  function unknown(token){
+    var q=token.match(/^(?:I?[XYZABCUVW]|I?ROT)[+-]?(Q\d+)$/);
+    report('err',q?q[1]+' has no value assigned':'Unsupported token "'+token+'" in this block');
+  }
+  if(cycle===7){
+    if(!tokens.length) report('err','Faulty block \u2014 expected: '+name+'.'+sub+' X+10');
+    if(tokens.length>1) report('warn','The TNC 640 programs one axis per sub-block: 7.1 X, 7.2 Y, 7.3 Z');
+    for(var i=0;i<tokens.length;i++){
+      var axis=tokens[i].match(/^(I?)([XYZABCUVW])([+-]?(?:\d+(?:\.\d*)?|\.\d+))$/);
+      if(/^#/.test(tokens[i])) report('err','CYCL DEF 7: datum tables (#) are not supported by the simulator \u2014 program X, Y and Z');
+      else if(!axis) unknown(tokens[i]);
+      else if(/[ABCUVW]/.test(axis[2])){
+        if(parseFloat(axis[3])) report('warn','CYCL DEF 7: the shift of axis '+axis[2]+' is not simulated');
+      } else {
+        var key=axis[2].toLowerCase();
+        if(open.seen[key]) report('err','Ambiguous block \u2014 coordinate '+axis[2]+' is programmed more than once');
+        open.seen[key]=true;
+        open.shift[key]=parseFloat(axis[3])+(axis[1]?open.base.shift[key]:0);
+      }
+    }
+  } else if(cycle===8){
+    var mirror={x:false,y:false};
+    for(var mi=0;mi<tokens.length;mi++){
+      if(tokens[mi]==='X'||tokens[mi]==='Y') mirror[tokens[mi].toLowerCase()]=true;
+      else if(tokens[mi]==='Z') report('err','CYCL DEF 8: the tool axis Z cannot be mirrored');
+      else if(/^[ABCUVW]$/.test(tokens[mi])) report('warn','CYCL DEF 8: mirroring of axis '+tokens[mi]+' is not simulated');
+      else unknown(tokens[mi]);
+    }
+  } else {
+    var rot=tokens.length===1&&tokens[0].match(/^(I?)ROT([+-]?(?:\d+(?:\.\d*)?|\.\d+))$/);
+    var angle=rot?parseFloat(rot[2]):0;
+    if(rot){ if(Math.abs(angle)>360) report('err','CYCL DEF 10: the rotation angle must be within -360...+360 degrees'); }
+    else if(tokens.length===1) unknown(tokens[0]);
+    else report('err','Faulty block \u2014 expected: '+example);
+  }
+  if(issues.some(function(issue){ return issue.sev==='err'; })) return row;
+  row.next=cycle===7?redefineTransform(open.base,'shift',{x:open.shift.x,y:open.shift.y,z:open.shift.z}):
+    cycle===8?redefineTransform(open.base,'mirror',mirror):
+    redefineTransform(open.base,'rotation',angle+(rot[1]?open.base.angle:0));
+  return row;
+}
+
+// ---------- Cycle parameters, Cycles 251-253 and the patterns 220, 221 ----------
+// Parameters of the supported cycles with Q rows. A parameter that older control
+// software does not know is allowed, but not required.
+function cycleQSpec(required,optional){
+  var spec={required:required.split(' '),allowed:{}};
+  spec.required.concat(optional?optional.split(' '):[]).forEach(function(q){ spec.allowed[q]=1; });
+  return spec;
+}
+var CYCLE_Q_PARAMS={
+  200:cycleQSpec('Q200 Q201 Q206 Q202 Q210 Q203 Q204 Q211','Q395'),
+  201:cycleQSpec('Q200 Q201 Q206 Q211 Q208 Q203 Q204'),
+  208:cycleQSpec('Q200 Q201 Q206 Q334 Q203 Q204 Q335 Q342 Q351','Q370'),
+  209:cycleQSpec('Q200 Q201 Q239 Q203 Q204 Q257 Q256 Q336','Q403'),
+  220:cycleQSpec('Q216 Q217 Q244 Q245 Q246 Q247 Q241 Q200 Q203 Q204 Q301','Q365'),
+  221:cycleQSpec('Q225 Q226 Q237 Q238 Q242 Q243 Q224 Q200 Q203 Q204 Q301'),
+  247:cycleQSpec('Q339'),
+  251:cycleQSpec('Q215 Q218 Q219 Q220 Q368 Q224 Q367 Q207 Q351 Q201 Q202 Q369 Q206 Q338 Q200 Q203 Q204 Q370 Q366','Q385 Q439'),
+  252:cycleQSpec('Q215 Q223 Q368 Q207 Q351 Q201 Q202 Q369 Q206 Q338 Q200 Q203 Q204 Q370 Q366','Q385 Q439'),
+  253:cycleQSpec('Q215 Q218 Q219 Q368 Q374 Q367 Q207 Q351 Q201 Q202 Q369 Q206 Q338 Q200 Q203 Q204 Q366','Q385 Q439')
+};
+// Input ranges from the parameter tables of the cycles manual (pp. 182-199 and
+// 264-269): a list of values or [from, to] as an object. The signs of Q200, Q201
+// and Q204 are checked together with those of the drilling cycles.
+var CYCLE_Q_RANGES=(function(){
+  var MAX=99999.9999, any={min:-MAX,max:MAX}, notNegative={min:0,max:MAX}, positive={min:0.0001,max:MAX,positive:true};
+  var angle={min:-360,max:360}, position={Q200:any,Q203:any,Q204:any}, pocket={Q215:[0,1,2],Q368:notNegative,
+    Q351:[-1,0,1],Q201:any,Q369:notNegative,Q338:notNegative,Q439:[0,1,2,3]};
+  function ranges(shared,own){
+    var out={}, i, q;
+    for(i=0;i<shared.length;i++) for(q in shared[i]) out[q]=shared[i][q];
+    for(q in own) out[q]=own[q];
+    return out;
+  }
+  return {
+    220:ranges([position],{Q216:any,Q217:any,Q244:notNegative,Q245:angle,Q246:angle,Q247:angle,
+      Q241:{min:1,max:99999,whole:true},Q301:[0,1],Q365:[0,1]}),
+    221:ranges([position],{Q225:any,Q226:any,Q237:any,Q238:any,Q242:{min:0,max:99999,whole:true},
+      Q243:{min:0,max:99999,whole:true},Q224:angle,Q301:[0,1]}),
+    251:ranges([position,pocket],{Q218:positive,Q219:positive,Q220:notNegative,Q224:angle,Q367:[0,1,2,3,4],
+      Q370:{min:0.0001,max:1.41},Q366:[0,1,2]}),
+    252:ranges([position,pocket],{Q223:positive,Q370:{min:0.1,max:1999},Q366:[0,1]}),
+    253:ranges([position,pocket],{Q218:positive,Q219:positive,Q374:angle,Q367:[0,1,2,3,4],Q366:[0,1,2]})
+  };
+})();
+
+// Values of Cycles 220, 221 and 251-253 outside their input range, as messages.
+// cy holds type and the programmed Q values; missing ones are not reported here.
+function cycleRangeIssues(cy){
+  var ranges=CYCLE_Q_RANGES[cy.type], issues=[];
+  function report(text){ issues.push('CYCL '+cy.type+': '+text); }
+  function positive(q){
+    if(typeof cy[q]==='number'&&!(cy[q]>0)) report(q+' must be greater than 0');
+  }
+  for(var q in ranges){
+    var value=cy[q], range=ranges[q];
+    if(value===undefined||value!==value) continue; // NaN: its own block has the error
+    if(Array.isArray(range)){
+      if(range.indexOf(value)<0) report(q+' must be '+range.slice(0,-1).join(', ')+' or '+range[range.length-1]);
+    } else if(!(value>=range.min&&value<=range.max)||(range.whole&&value%1!==0))
+      report(q+' must be '+(range.positive?'greater than 0':(range.whole?'a whole number ':'')+'within '+range.min+'...'+range.max));
+  }
+  if(ranges&&ranges.Q215){
+    positive('Q206');
+    if(cy.Q215!==2){ positive('Q202'); positive('Q207'); } // not used for finishing only
+    if(cy.Q215!==1) positive('Q385');
+  }
+  if(cy.type===220&&cy.Q247===0&&cy.Q241>1&&cy.Q245===cy.Q246)
+    report('the starting angle Q245 and the stopping angle Q246 must differ when Q247 is 0');
+  return issues;
+}
+
+// What Cycles 251-253 do: each finishing needs its allowance (p. 182).
+function pocketWork(cy){
+  return {rough:cy.Q215!==2,side:cy.Q215!==1&&cy.Q368>0,floor:cy.Q215!==1&&cy.Q369>0};
+}
+
+// Place of the contour of Cycles 251-253 for a call at `start`. frame maps the
+// local system (zero in the center, x along the long side) to the programmed
+// one. Q367 tells which point the tool stands on; the rotation is about it.
+function pocketPlacement(cy,start){
+  var round=cy.type===252, length=round?cy.Q223:cy.Q218, width=round?cy.Q223:cy.Q219;
+  var angle=round?0:cy.type===251?cy.Q224:cy.Q374, place=round?0:cy.Q367, call={x:0,y:0,z:0};
+  if(cy.type===251&&place){ call.x=(place===1||place===4?-1:1)*length/2; call.y=(place<3?-1:1)*width/2; }
+  if(cy.type===253) call.x=[0,-length,width-length,length-width,length][place]/2;
+  var offset=transformPoint(buildTransform(['rotation'],null,null,angle),call);
+  var center={x:start.x-offset.x,y:start.y-offset.y,z:0};
+  return {length:Math.max(length,width),width:Math.min(length,width),
+    frame:buildTransform(['shift','rotation'],center,null,angle+(width>length?90:0))};
+}
+
+// XY position after a cycle call. Only Cycle 253 with Q367 other than 0 leaves
+// the tool at another place (p. 194): at the center of the left slot arc.
+function cycleEndPoint(cy,start){
+  if(!cy||cy.type!==253||!cy.Q367||!cy.Q201) return start;
+  var work=pocketWork(cy);
+  if(!work.rough&&!work.side&&!work.floor) return start;
+  var place=pocketPlacement(cy,start);
+  return transformPoint(place.frame,{x:(place.width-place.length)/2,y:0,z:0});
+}
+
+// Points of the patterns 220 (p. 264) and 221 (p. 266-268, rows back and forth).
+function patternCount(cy){ return cy.type===220?cy.Q241:cy.Q242*cy.Q243; }
+
+function patternAngleStep(cy){
+  if(cy.Q247) return cy.Q247;
+  var span=cy.Q246-cy.Q245, full=Math.abs(span-Math.round(span/360)*360)<1e-9;
+  return cy.Q241>1?span/(full?cy.Q241:cy.Q241-1):0;
+}
+
+function patternPoint(cy,index){
+  if(cy.type===220)
+    return transformPoint(buildTransform(['shift','rotation'],{x:cy.Q216,y:cy.Q217,z:0},null,cy.Q245+index*patternAngleStep(cy)),
+      {x:cy.Q244/2,y:0,z:0});
+  var row=Math.floor(index/cy.Q242), column=index%cy.Q242;
+  if(row%2) column=cy.Q242-1-column;
+  return transformPoint(buildTransform(['shift','rotation'],{x:cy.Q225,y:cy.Q226,z:0},null,cy.Q224),
+    {x:column*cy.Q237,y:row*cy.Q238,z:0});
+}
+
 var PROGRAM_SEGMENT_LIMIT=100000;
-function programBudgetError(line){
-  var e=new Error('Program exceeds the '+PROGRAM_SEGMENT_LIMIT+' segment/iteration budget — reduce cycle passes or split the program');
+function programBudgetError(line,msg){
+  var e=new Error(msg||'Program exceeds the '+PROGRAM_SEGMENT_LIMIT+' segment/iteration budget — reduce cycle passes or split the program');
   e.programBudget=true; e.srcLine=line||0; return e;
 }
 
@@ -400,10 +780,13 @@ function normalizeNcBlockWhitespace(lineText){
   // Whitespace separates words in Klartext blocks; repeated spaces or tabs
   // do not change their meaning. Normalize outside comments before matching
   // multi-word commands such as BEGIN PGM, TOOL CALL, BLK FORM and CYCL DEF.
-  return String(lineText||'').replace(/^\uFEFF/,'').replace(/[ \t]+/g,' ').trim();
+  // The manual also prints labels without a space (LBL1, p. 365).
+  return String(lineText||'').replace(/^\uFEFF/,'').replace(/[ \t]+/g,' ').trim()
+    .replace(/^((?:CALL )?LBL)(?=\d)/i,'$1 ');
 }
 
 function cycleAutoFeedParameter(cycleNum,qName){
+  if(cycleNum===251||cycleNum===252||cycleNum===253) return qName==='Q206'||qName==='Q207'||qName==='Q385';
   return (cycleNum===200||cycleNum===201||cycleNum===208) && qName==='Q206';
 }
 
@@ -462,9 +845,9 @@ function validateProgram(code, liveEdit){
       probs.push({line:line,sev:mInfo.issues[ii].sev,msg:mInfo.issues[ii].msg});
     for(var gi=0;gi<mInfo.groups.length;gi++){
       var g=mInfo.groups[gi], n=g.code;
-      if((n===89||n===99)&&blockKind==='standalone')
+      if((n===89||n===99)&&blockKind!=='positioning')
         probs.push({line:line,sev:'err',msg:'M'+n+' must be programmed at the end of a positioning block'});
-      if((n===89||n===99)&&blockKind!=='standalone'&&!hasCycleDef)
+      if((n===89||n===99)&&blockKind==='positioning'&&!hasCycleDef)
         probs.push({line:line,sev:'err',msg:'M'+n+' without a defined cycle \u2014 CYCL DEF missing'});
       if((n===91||n===92||n===130)&&blockKind==='standalone')
         probs.push({line:line,sev:'err',msg:'M'+n+' is effective only inside a positioning block'});
@@ -479,6 +862,28 @@ function validateProgram(code, liveEdit){
           probs.push({line:line,sev:'warn',msg:'Machine-specific M'+n+' is accepted, but its effect is not simulated'});
       }
     }
+  }
+  // M99 calls the cycle once, M89 after this and every later positioning block
+  // until M99 or a new CYCL DEF (cycles manual p. 52). Cycles run with R0.
+  function validateCycleCallByM(codes,line){
+    var m89=codes.indexOf('M89')>=0, m99=codes.indexOf('M99')>=0;
+    var callsCycle=hasCycleDef&&(m89||m99||valModalCycle);
+    if(m89) valModalCycle=true;
+    if(m99) valModalCycle=false;
+    if(callsCycle) valCycleRan=true;
+    if(callsCycle&&(valRcState==='RL'||valRcState==='RR'))
+      probs.push({line:line,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 '+
+        (m89||m99?'program R0 before the cycle call':'cancel the modal cycle call M89 with M99 first')});
+  }
+  function validateArcAxes(tokens,kind,line){
+    for(var ai=1;ai<tokens.length;ai++) if(/^I?Z[+-]?\d/.test(tokens[ai])){
+      probs.push({line:line,sev:'err',msg:'Z in a '+kind+' block programs an arc in another plane, which is not supported \u2014 use LIN_Z for a simultaneous Z move (helix)'});
+      return;
+    }
+  }
+  function validateArcEnd(end,line){
+    if(end.incremental&&(end.x===null||end.y===null))
+      probs.push({line:line,sev:'err',msg:'Incremental end point requires a preceding tool position'});
   }
   function validateFirstPositioningMove(line,hasMotion,isRapid){
     if(!hasMotion) return;
@@ -531,14 +936,15 @@ function validateProgram(code, liveEdit){
   var blk1Line=-1;
   var activeCycleDef=false;
   var lastCycleLine=-1;
-  var hasCycleDef=false;
+  var hasCycleDef=false, valModalCycle=false;
   var pendingCC=true;
-  var supportedCycleQ={
-    200:{required:['Q200','Q201','Q206','Q202','Q210','Q203','Q204','Q211'],allowed:{Q200:1,Q201:1,Q206:1,Q202:1,Q210:1,Q203:1,Q204:1,Q211:1,Q395:1}},
-    201:{required:['Q200','Q201','Q206','Q211','Q208','Q203','Q204'],allowed:{Q200:1,Q201:1,Q206:1,Q211:1,Q208:1,Q203:1,Q204:1}},
-    208:{required:['Q200','Q201','Q206','Q334','Q203','Q204','Q335','Q342','Q351'],allowed:{Q200:1,Q201:1,Q206:1,Q334:1,Q203:1,Q204:1,Q335:1,Q342:1,Q351:1,Q370:1}},
-    209:{required:['Q200','Q201','Q239','Q203','Q204','Q257','Q256','Q336'],allowed:{Q200:1,Q201:1,Q239:1,Q203:1,Q204:1,Q257:1,Q256:1,Q336:1,Q403:1}}
-  };
+  // Same transform state as in parseProgramBounded. valCallCycleNum is the
+  // cycle that CYCL CALL runs; Cycles 7, 8, 10 and 247 do not replace it.
+  var valTransform=NO_TRANSFORM, valTransformDef=null, valTransformLine=-1;
+  var valCallCycleNum=0, valPolePlace=null, valRotationMove=false, valPreset=null;
+  // Parameters of that cycle, and whether the block before ran it: the XY
+  // position after the call can differ (cycleEndPoint).
+  var valCallCycle=null, valCycleRan=false;
   function recordCycleQ(name,value,line){
     if(valCycleQSeen[name])
       probs.push({line:line,sev:'err',msg:name+' is programmed more than once in CYCL DEF '+valCycleNum});
@@ -561,19 +967,94 @@ function validateProgram(code, liveEdit){
     else recordCycleQ(name,inspection.value,line);
   }
 
+  function closeTransformDefinition(){
+    if(valTransformDef&&valTransformDef.last===0)
+      probs.push({line:valTransformLine,sev:'err',msg:'CYCL DEF '+valTransformDef.cycle+'.0 has no sub-block \u2014 program '+valTransformDef.example});
+    valTransformDef=null;
+  }
+  // The tool stays where it is; its coordinates in the new system follow. An
+  // axis stays unknown when it depends on an axis without a position.
+  function changeValTransform(next){
+    if(sameTransform(next,valTransform)) return;
+    var old=valTransform, skew=function(tf){ return Math.abs(tf.m[1])>1e-12; };
+    var known=valLastX!==null&&valLastY!==null, axisWise=!skew(old)&&!skew(next);
+    var now=untransformPoint(next,transformPoint(old,{x:valLastX||0,y:valLastY||0,z:valZ||0}));
+    if(!known&&!axisWise) valLastX=valLastY=null;
+    if(valLastX!==null) valLastX=now.x;
+    if(valLastY!==null) valLastY=now.y;
+    if(valZ!==null) valZ=now.z;
+    valTransform=next;
+  }
+  // Cycles 7, 8 and 247 may stand inside a compensated contour; the contour
+  // then continues in another place. Reversing the direction of rotation there
+  // would put the tool on the other side of it.
+  function checkTransformUnderComp(next,name,line){
+    if((valRcState!=='RL'&&valRcState!=='RR')||sameTransform(next,valTransform)) return;
+    if(next.mirrored!==valTransform.mirrored)
+      probs.push({line:line,sev:'err',msg:name+' reverses the machining direction while '+valRcState+' is active \u2014 cancel with R0 first'});
+    else probs.push({line:line,sev:'warn',msg:name+' changes the coordinate system while '+valRcState+' is active \u2014 cancel with R0 first'});
+  }
+  // The coordinates of the pole refer to the current datum (Klartext p. 84).
+  function checkPolePlace(line){
+    if(!valPolePlace||valCCX===null||valCCY===null) return;
+    var now=transformPoint(valTransform,{x:valCCX,y:valCCY,z:0});
+    if(Math.hypot(now.x-valPolePlace.x,now.y-valPolePlace.y)>1e-6)
+      probs.push({line:line,sev:'warn',msg:'The pole CC was defined before the coordinate transformation and now refers to the new datum \u2014 program CC again'});
+    valPolePlace=now;
+  }
+  function checkMoveAfterRotation(text,line){
+    var x=/(?:^|\s)I?X[+-]?\d/.test(text), y=/(?:^|\s)I?Y[+-]?\d/.test(text);
+    if(!x&&!y) return;
+    if(valRotationMove&&x!==y)
+      probs.push({line:line,sev:'warn',msg:'First move after CYCL DEF 10: program both X and Y so that the rotation acts on both axes'});
+    valRotationMove=false;
+  }
+
+  // Cycles 220 and 221 run the machining cycle at all points when defined.
+  function validatePattern(pattern,complete){
+    var name='CYCL DEF '+pattern.type;
+    if(!hasCycleDef) probs.push({line:valCycleLine,sev:'err',msg:'No machining cycle defined before '+name});
+    if(valRcState==='RL'||valRcState==='RR')
+      probs.push({line:valCycleLine,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 program R0 before '+name});
+    if(valCallCycleNum===209&&!(valSpindleS>0))
+      probs.push({line:valCycleLine,sev:'err',msg:'CYCL 209 requires a positive S on the current TOOL CALL'});
+    validateFirstPositioningMove(valCycleLine,true,true);
+    if(firstMoveLine<0) firstMoveLine=valCycleLine;
+    valRotationMove=false; valHasXYTangent=false; lastRcWasArc=false;
+    if(!complete){ valLastX=valLastY=null; return; }
+    var count=patternCount(pattern);
+    if(!count){ probs.push({line:valCycleLine,sev:'warn',msg:'CYCL 221: Q242 or Q243 is 0 \u2014 the pattern has no points'}); return; }
+    var last=patternPoint(pattern,count-1);
+    valLastX=last.x; valLastY=last.y; valCycleRan=hasCycleDef;
+  }
   function finishCycleValidation(){
     if(!valInCycle) return;
     valInCycle=false;
-    var _cycleSpec=supportedCycleQ[valCycleNum];
+    var _cycleSpec=CYCLE_Q_PARAMS[valCycleNum], _cycle={type:valCycleNum}, _missing=false;
+    for(var _cq in valCycleQ) _cycle[_cq]=valCycleQ[_cq];
     if(_cycleSpec){
       for(var _rq=0;_rq<_cycleSpec.required.length;_rq++){
         var _requiredQ=_cycleSpec.required[_rq];
-        if(!valCycleQSeen[_requiredQ])
+        if(!valCycleQSeen[_requiredQ]){
+          _missing=true;
           probs.push({line:valCycleLine,sev:'err',msg:'CYCL '+valCycleNum+': missing required parameter '+_requiredQ});
+        }
       }
       for(var _seenQ in valCycleQSeen){
         if(!_cycleSpec.allowed[_seenQ])
           probs.push({line:valCycleLine,sev:'err',msg:'CYCL '+valCycleNum+': '+_seenQ+' is not supported by this simulated cycle'});
+      }
+    }
+    var _rangeIssues=cycleRangeIssues(_cycle);
+    for(var _ri=0;_ri<_rangeIssues.length;_ri++) probs.push({line:valCycleLine,sev:'err',msg:_rangeIssues[_ri]});
+    if(valCycleNum===220||valCycleNum===221) validatePattern(_cycle,!_missing&&!_rangeIssues.length);
+    else if(valCycleNum!==247) valCallCycle=_cycle;
+    if(valCycleNum===247&&typeof valCycleQ.Q339==='number'){
+      var _preset=valCycleQ.Q339;
+      if(_preset%1!==0||_preset<0||_preset>65535) probs.push({line:valCycleLine,sev:'err',msg:'CYCL 247: Q339 preset number must be a whole number within 0...65535'});
+      else {
+        if(valPreset!==null&&valPreset!==_preset) probs.push({line:valCycleLine,sev:'warn',msg:'CYCL 247: the simulator has no preset table \u2014 all presets have the same position'});
+        valPreset=_preset;
       }
     }
     var _cQ200=valCycleQ['Q200'],_cQ201=valCycleQ['Q201'],_cQ204=valCycleQ['Q204'];
@@ -632,6 +1113,7 @@ function validateProgram(code, liveEdit){
   }
 
   var expandedVal = expandLblLines(lines,probs);
+  if(expandedVal.endlessLoop) return probs;
 
   // RND/CHF is a modifier between two contour moves in the implemented
   // parser.  Orphaned or trailing modifiers used to disappear without any
@@ -639,13 +1121,20 @@ function validateProgram(code, liveEdit){
   var _meaningful=[];
   for(var _si=0;_si<expandedVal.length;_si++){
     var _su=normalizeNcBlockWhitespace(expandedVal[_si].text.trim().toUpperCase().replace(/^[ \t]*\d+[ \t]+/,'').replace(/;.*$/,'').trim());
+    // CC and Q assignments are no contour elements; RND looks past them.
+    if(/^(?:CC\b|(?:FN\s*[0-4]\s*:\s*)?Q\d+\s*=)/.test(_su)) continue;
     if(_su) _meaningful.push({u:_su,line:expandedVal[_si].srcLine});
   }
   for(var _sj=0;_sj<_meaningful.length;_sj++){
     if(/^(RND|CHF)\b/.test(_meaningful[_sj].u)){
       var _prevU=_sj>0?_meaningful[_sj-1].u:'';
       var _nextU=_sj+1<_meaningful.length?_meaningful[_sj+1].u:'';
-      if(!/^(L|LP)\b/.test(_prevU)||!/^(L|LP)\b/.test(_nextU))
+      var _isRnd=/^RND/.test(_meaningful[_sj].u);
+      if(_isRnd&&/^CT\b/.test(_nextU))
+        probs.push({line:_meaningful[_sj].line,sev:'err',msg:'RND before CT is not possible \u2014 CT must directly follow the contour element it is tangent to'});
+      else if(!_isRnd&&(/^(C|CR|CT|CP)\b/.test(_prevU)||/^(C|CR|CT|CP)\b/.test(_nextU)))
+        probs.push({line:_meaningful[_sj].line,sev:'err',msg:'CHF is possible only between two straight lines \u2014 use RND next to an arc'});
+      else if(!(_isRnd?/^(L|LP|C|CR|CT|CP)\b/:/^(L|LP)\b/).test(_prevU)||!(_isRnd?/^(L|LP|C|CR|CP)\b/:/^(L|LP)\b/).test(_nextU))
         probs.push({line:_meaningful[_sj].line,sev:'err',msg:_meaningful[_sj].u.split(/\s+/)[0]+' must be programmed between two supported contour moves'});
     }
   }
@@ -655,8 +1144,17 @@ function validateProgram(code, liveEdit){
     var srcI=expandedVal[i].srcLine;
     var u = (!raw||raw.charAt(0)===';') ? '' :
       normalizeNcBlockWhitespace(raw.toUpperCase().replace(/^[ \t]*\d+[ \t]+(?=[A-Z;*])/,'').split(';')[0]);
-    if(valInCycle&&!/^Q\d+/.test(u)) finishCycleValidation();
+    if(valInCycle&&(expandedVal[i].cycleBreak||!/^Q\d+/.test(u))) finishCycleValidation();
+    if(valCycleRan){
+      valCycleRan=false;
+      if(valLastX!==null&&valLastY!==null){
+        var _cycleEnd=cycleEndPoint(valCallCycle,{x:valLastX,y:valLastY});
+        valLastX=isFinite(_cycleEnd.x)?_cycleEnd.x:null; valLastY=isFinite(_cycleEnd.y)?_cycleEnd.y:null;
+      }
+    }
+    if(expandedVal[i].cycleBreak) closeTransformDefinition();
     if(!u) continue;
+    if(valTransformDef&&!(new RegExp('^CYCL DEF '+valTransformDef.cycle+'\\.[1-9]')).test(u)) closeTransformDefinition();
 
     // Strip FN 0–4 prefix (FN 0 assign, FN 1 add, FN 2 sub, FN 3 mult, FN 4 div)
     if(/^FN\s*[0-4]\s*:/i.test(u)) u = u.replace(/^FN\s*[0-4]\s*:/i,'').trim();
@@ -678,10 +1176,10 @@ function validateProgram(code, liveEdit){
       continue;
     }
     if(Object.keys(qVarsVal).length > 0) u = resolveQLine(u, qVarsVal);
-    if(/^(L|C|CR|CT|LP|CP|APPR|DEP|RND|CHF)\b/.test(u)) u = normalizePositioningFeedText(u);
+    if(/^(L|C|CR|CT|LP|CP|APPR|DEP|RND|CHF|CYCL CALL)\b/.test(u)) u = normalizePositioningFeedText(u);
 
     // Undefined Q parameter in a movement line — coordinate would be silently ignored
-    if(/^(L|C|CC|RND|CR|CT|LP|CP|APPR|DEP|CHF)\b/.test(u) &&
+    if(/^(L|C|CC|RND|CR|CT|LP|CP|APPR|DEP|CHF|CYCL CALL)\b/.test(u) &&
        /(?:I?[XYZ]|PR|PA|IPA|R|LEN|CCA|LIN_[XYZABC])[+-]?Q\d+/.test(u)){
       var _undefQ = u.match(/(?:I?[XYZ]|PR|PA|IPA|R|LEN|CCA|LIN_[XYZABC])[+-]?(Q\d+)/);
       probs.push({line:srcI,sev:'err',msg:_undefQ[1]+' has no value assigned \u2014 coordinate will be ignored'});
@@ -843,6 +1341,7 @@ function validateProgram(code, liveEdit){
         [/^I?[XYZ][+-]?\d+(?:\.\d+)?$/, /^LEN\+?\d+(?:\.\d+)?$/, /^CCA\+?\d+(?:\.\d+)?$/,
          /^R[+-]?\d+(?:\.\d+)?$/, /^(?:FMAX|FAUTO|F\+?\d+(?:\.\d+)?)$/, /^(?:RL|RR|R0)$/];
       rejectUnknownTokens(toks,2,_apprAllowed,srcI);
+      if(_apprPolar){ checkPolePlace(srcI); valRotationMove=false; } else checkMoveAfterRotation(u,srcI);
       rejectDuplicateFields(toks,2,srcI);
       validatePositioningFeed(toks,srcI);
       if(valRcState==='RL'||valRcState==='RR')
@@ -896,6 +1395,7 @@ function validateProgram(code, liveEdit){
       valHasXYTangent=false;
       lastRcWasArc=false;
       validateFirstPositioningMove(srcI,true,/\bFMAX\b/.test(u));
+      validateCycleCallByM([],srcI);
       if(firstMoveLine<0) firstMoveLine=srcI;
 
     } else if(toks[0]==='DEP'){
@@ -935,6 +1435,7 @@ function validateProgram(code, liveEdit){
       }
       if(_depForm==='LCT'){
         if(_depPolar){
+          checkPolePlace(srcI);
           var _dpr=_depMotion.match(/(?:^|\s)PR([+-]?\d+\.?\d*)/);
           var _dpa=_depMotion.match(/(?:^|\s)PA([+-]?\d+\.?\d*)/);
           var _dipa=_depMotion.match(/(?:^|\s)IPA([+-]?\d+\.?\d*)/);
@@ -964,6 +1465,7 @@ function validateProgram(code, liveEdit){
       valHasXYTangent=false;
       lastRcWasArc=false;
       validateFirstPositioningMove(srcI,true,/\bFMAX\b/.test(_depMotion));
+      validateCycleCallByM(_depMs,srcI);
       applyValidatorMEnd(_depMs);
       if(firstMoveLine<0) firstMoveLine=srcI;
 
@@ -986,24 +1488,28 @@ function validateProgram(code, liveEdit){
         else if(valCCY===null&&valLastY!==null) valCCY=valLastY;
       }
       lastCC=true; ccLine=srcI; pendingCC=true;
+      valPolePlace=valCCX===null||valCCY===null?null:transformPoint(valTransform,{x:valCCX,y:valCCY,z:0});
 
     // ── C arc ──
     } else if(/^C(\s|$)/.test(u)){
       var _cMInfo=analyzeMFunctionTail(toks,1), _cMotionTokens=_cMInfo.motionTokens;
       var _cMotion=_cMotionTokens.join(' '), _cEmbeddedMs=_cMInfo.codes;
       validateMTail(_cMInfo,srcI,'positioning');
-      rejectUnknownTokens(_cMotionTokens,1,[/^[XY][+-]?\d+(?:\.\d+)?$/, /^DR[+-]$/, /^(?:FMAX|FAUTO|F\+?\d+(?:\.\d+)?)$/, /^(?:RL|RR|R0)$/],srcI);
+      validateArcAxes(_cMotionTokens,'C',srcI);
+      rejectUnknownTokens(_cMotionTokens,1,[/^I?[XYZ][+-]?\d+(?:\.\d+)?$/, /^LIN_Z[+-]?\d+(?:\.\d+)?$/, /^DR[+-]$/, /^(?:FMAX|FAUTO|F\+?\d+(?:\.\d+)?)$/, /^(?:RL|RR|R0)$/],srcI);
       rejectDuplicateFields(_cMotionTokens,1,srcI);
       validatePositioningFeed(_cMotionTokens,srcI);
       applyValidatorMStart(_cEmbeddedMs);
       if(!lastCC) probs.push({line:srcI,sev:'err',msg:'Circle center undefined \u2014 program CC first'});
+      checkPolePlace(srcI);
       if(_cMotion.indexOf('DR+')<0&&_cMotion.indexOf('DR-')<0) probs.push({line:srcI,sev:'err',msg:'Rotation direction DR missing'});
       if(/\bRL\b/.test(_cMotion)||/\bRR\b/.test(_cMotion))
         probs.push({line:srcI,sev:'err',msg:'Radius comp. may not begin on an arc \u2014 activate RL/RR on an L block'});
       pendingCC=false; lastRcWasArc=true;
-      var _cex=_cMotion.match(/X([+-]?\d+\.?\d*)/), _cey=_cMotion.match(/Y([+-]?\d+\.?\d*)/);
-      if(!_cex&&!_cey) probs.push({line:srcI,sev:'err',msg:'C block has no end point'});
-      var _cEndX=_cex?parseFloat(_cex[1]):valLastX, _cEndY=_cey?parseFloat(_cey[1]):valLastY;
+      var _cEnd=cartesianArcEnd(_cMotion,{x:valLastX,y:valLastY,z:valZ}), _cEndX=_cEnd.x, _cEndY=_cEnd.y;
+      validateArcEnd(_cEnd,srcI);
+      checkMoveAfterRotation(_cMotion,srcI);
+      if(!_cEnd.programmed) probs.push({line:srcI,sev:'err',msg:'C block has no end point'});
       if(valLastX!==null&&valLastY!==null&&valCCX!==null&&valCCY!==null&&_cEndX!==null&&_cEndY!==null){
         var _cStartR=Math.hypot(valLastX-valCCX,valLastY-valCCY);
         var _cEndR=Math.hypot(_cEndX-valCCX,_cEndY-valCCY);
@@ -1011,7 +1517,9 @@ function validateProgram(code, liveEdit){
           probs.push({line:srcI,sev:'err',msg:'C end point is not on the circle defined by the start point and CC'});
       }
       if(_cEndX!==null) valLastX=_cEndX; if(_cEndY!==null) valLastY=_cEndY;
-      validateFirstPositioningMove(srcI,!!(_cex||_cey),/\bFMAX\b/.test(_cMotion));
+      valZ=_cEnd.z;
+      validateFirstPositioningMove(srcI,_cEnd.programmed,/\bFMAX\b/.test(_cMotion));
+      validateCycleCallByM(_cEmbeddedMs,srcI);
       applyValidatorMEnd(_cEmbeddedMs);
       valHasXYTangent=true;
       if(firstMoveLine<0) firstMoveLine=srcI;
@@ -1021,7 +1529,8 @@ function validateProgram(code, liveEdit){
       var _crMInfo=analyzeMFunctionTail(toks,1), _crMotionTokens=_crMInfo.motionTokens;
       var _crMotion=_crMotionTokens.join(' '), _crEmbeddedMs=_crMInfo.codes;
       validateMTail(_crMInfo,srcI,'positioning');
-      rejectUnknownTokens(_crMotionTokens,1,[/^[XY][+-]?\d+(?:\.\d+)?$/, /^R[+-]?\d+(?:\.\d+)?$/, /^DR[+-]$/, /^(?:FMAX|FAUTO|F\+?\d+(?:\.\d+)?)$/, /^(?:RL|RR|R0)$/],srcI);
+      validateArcAxes(_crMotionTokens,'CR',srcI);
+      rejectUnknownTokens(_crMotionTokens,1,[/^I?[XYZ][+-]?\d+(?:\.\d+)?$/, /^LIN_Z[+-]?\d+(?:\.\d+)?$/, /^R[+-]?\d+(?:\.\d+)?$/, /^DR[+-]$/, /^(?:FMAX|FAUTO|F\+?\d+(?:\.\d+)?)$/, /^(?:RL|RR|R0)$/],srcI);
       rejectDuplicateFields(_crMotionTokens,1,srcI);
       validatePositioningFeed(_crMotionTokens,srcI);
       applyValidatorMStart(_crEmbeddedMs);
@@ -1030,16 +1539,19 @@ function validateProgram(code, liveEdit){
       if(/\bRL\b/.test(_crMotion)||/\bRR\b/.test(_crMotion))
         probs.push({line:srcI,sev:'err',msg:'Radius comp. may not begin on an arc \u2014 activate RL/RR on an L block'});
       var _crRm=_crMotion.match(/(?:^|\s)R[+-]?(\d+\.?\d*)/);
-      var _crex=_crMotion.match(/X([+-]?\d+\.?\d*)/), _crey=_crMotion.match(/Y([+-]?\d+\.?\d*)/);
-      if(!_crex&&!_crey) probs.push({line:srcI,sev:'err',msg:'CR block has no end point'});
-      var _crEndX=_crex?parseFloat(_crex[1]):valLastX, _crEndY=_crey?parseFloat(_crey[1]):valLastY;
+      var _crEnd=cartesianArcEnd(_crMotion,{x:valLastX,y:valLastY,z:valZ}), _crEndX=_crEnd.x, _crEndY=_crEnd.y;
+      validateArcEnd(_crEnd,srcI);
+      checkMoveAfterRotation(_crMotion,srcI);
+      if(!_crEnd.programmed) probs.push({line:srcI,sev:'err',msg:'CR block has no end point'});
       if(_crRm&&valLastX!==null&&valLastY!==null&&_crEndX!==null&&_crEndY!==null){
         var _crChord=Math.hypot(_crEndX-valLastX,_crEndY-valLastY), _crRadius=parseFloat(_crRm[1]);
         if(_crRadius<=0||_crChord<1e-9||_crChord>2*_crRadius+1e-6)
           probs.push({line:srcI,sev:'err',msg:'CR geometry is impossible \u2014 end-point chord must be greater than 0 and no longer than 2R'});
       }
       if(_crEndX!==null) valLastX=_crEndX; if(_crEndY!==null) valLastY=_crEndY;
-      validateFirstPositioningMove(srcI,!!(_crex||_crey),/\bFMAX\b/.test(_crMotion));
+      valZ=_crEnd.z;
+      validateFirstPositioningMove(srcI,_crEnd.programmed,/\bFMAX\b/.test(_crMotion));
+      validateCycleCallByM(_crEmbeddedMs,srcI);
       applyValidatorMEnd(_crEmbeddedMs);
       valHasXYTangent=true;
       lastRcWasArc=true;
@@ -1050,20 +1562,23 @@ function validateProgram(code, liveEdit){
       var _ctMInfo=analyzeMFunctionTail(toks,1), _ctMotionTokens=_ctMInfo.motionTokens;
       var _ctMotion=_ctMotionTokens.join(' '), _ctEmbeddedMs=_ctMInfo.codes;
       validateMTail(_ctMInfo,srcI,'positioning');
-      rejectUnknownTokens(_ctMotionTokens,1,[/^[XY][+-]?\d+(?:\.\d+)?$/, /^LIN_Z[+-]?\d+(?:\.\d+)?$/, /^(?:FMAX|FAUTO|F\+?\d+(?:\.\d+)?)$/, /^(?:RL|RR|R0)$/],srcI);
+      validateArcAxes(_ctMotionTokens,'CT',srcI);
+      rejectUnknownTokens(_ctMotionTokens,1,[/^I?[XYZ][+-]?\d+(?:\.\d+)?$/, /^LIN_Z[+-]?\d+(?:\.\d+)?$/, /^(?:FMAX|FAUTO|F\+?\d+(?:\.\d+)?)$/, /^(?:RL|RR|R0)$/],srcI);
       rejectDuplicateFields(_ctMotionTokens,1,srcI);
       validatePositioningFeed(_ctMotionTokens,srcI);
       applyValidatorMStart(_ctEmbeddedMs);
-      if(!/X[+-]?\d/.test(_ctMotion)&&!/Y[+-]?\d/.test(_ctMotion))
+      var _ctEnd=cartesianArcEnd(_ctMotion,{x:valLastX,y:valLastY,z:valZ});
+      validateArcEnd(_ctEnd,srcI);
+      checkMoveAfterRotation(_ctMotion,srcI);
+      if(!_ctEnd.programmed)
         probs.push({line:srcI,sev:'warn',msg:'CT block without end point'});
       if(/\bRL\b/.test(_ctMotion)||/\bRR\b/.test(_ctMotion))
         probs.push({line:srcI,sev:'err',msg:'Radius comp. may not begin on an arc \u2014 activate RL/RR on an L block'});
       if(!valHasXYTangent) probs.push({line:srcI,sev:'err',msg:'CT requires a preceding XY contour move to define the tangent'});
-      var _ctex=_ctMotion.match(/X([+-]?\d+\.?\d*)/), _ctey=_ctMotion.match(/Y([+-]?\d+\.?\d*)/);
-      if(_ctex) valLastX=parseFloat(_ctex[1]); if(_ctey) valLastY=parseFloat(_ctey[1]);
-      var _ctLinZ=_ctMotion.match(/(?:^|\s)LIN_Z([+-]?\d+\.?\d*)/);
-      if(_ctLinZ) valZ=parseFloat(_ctLinZ[1]);
-      validateFirstPositioningMove(srcI,!!(_ctex||_ctey),/\bFMAX\b/.test(_ctMotion));
+      if(_ctEnd.x!==null) valLastX=_ctEnd.x; if(_ctEnd.y!==null) valLastY=_ctEnd.y;
+      valZ=_ctEnd.z;
+      validateFirstPositioningMove(srcI,_ctEnd.programmed,/\bFMAX\b/.test(_ctMotion));
+      validateCycleCallByM(_ctEmbeddedMs,srcI);
       applyValidatorMEnd(_ctEmbeddedMs);
       valHasXYTangent=true;
       lastRcWasArc=true;
@@ -1079,6 +1594,7 @@ function validateProgram(code, liveEdit){
       validatePositioningFeed(_lpMotionTokens,srcI);
       applyValidatorMStart(_lpEmbeddedMs);
       if(!lastCC) probs.push({line:srcI,sev:'err',msg:'Polar origin undefined \u2014 program CC before LP'});
+      checkPolePlace(srcI); valRotationMove=false;
       var _vpr=_lpMotion.match(/(?:^|\s)PR([+-]?\d+\.?\d*)/);
       var _vpa=_lpMotion.match(/(?:^|\s)PA([+-]?\d+\.?\d*)/);
       var _vipa=_lpMotion.match(/(?:^|\s)IPA([+-]?\d+\.?\d*)/);
@@ -1100,6 +1616,7 @@ function validateProgram(code, liveEdit){
       }
       if(_vpr&&parseFloat(_vpr[1])<0) probs.push({line:srcI,sev:'err',msg:'Polar radius PR must not be negative'});
       validateFirstPositioningMove(srcI,!!(_vpr||_vpa||_vipa),/\bFMAX\b/.test(_lpMotion));
+      validateCycleCallByM(_lpEmbeddedMs,srcI);
       applyValidatorMEnd(_lpEmbeddedMs);
       if(firstMoveLine<0) firstMoveLine=srcI;
     } else if(toks[0]==='CP'){
@@ -1111,6 +1628,7 @@ function validateProgram(code, liveEdit){
       validatePositioningFeed(_cpMotionTokens,srcI);
       applyValidatorMStart(_cpEmbeddedMs);
       if(!lastCC) probs.push({line:srcI,sev:'err',msg:'Polar origin undefined \u2014 program CC before CP'});
+      checkPolePlace(srcI); valRotationMove=false;
       var _vcpa=_cpMotion.match(/(?:^|\s)PA([+-]?\d+\.?\d*)/), _vcipa=_cpMotion.match(/(?:^|\s)IPA([+-]?\d+\.?\d*)/);
       if(_vcpa&&_vcipa) probs.push({line:srcI,sev:'err',msg:'CP may contain PA or IPA, not both'});
       if(_cpMotion.indexOf('DR+')<0&&_cpMotion.indexOf('DR-')<0) probs.push({line:srcI,sev:'err',msg:'Rotation direction DR missing'});
@@ -1137,6 +1655,7 @@ function validateProgram(code, liveEdit){
       if(_vcpiz) valZ=(valZ===null?0:valZ)+parseFloat(_vcpiz[1]);
       else if(_vcpz) valZ=parseFloat(_vcpz[1]);
       validateFirstPositioningMove(srcI,!!(_vcpa||_vcipa||_vcpiz||_vcpz),/\bFMAX\b/.test(_cpMotion));
+      validateCycleCallByM(_cpEmbeddedMs,srcI);
       applyValidatorMEnd(_cpEmbeddedMs);
       lastRcWasArc=true;
       if(firstMoveLine<0) firstMoveLine=srcI;
@@ -1179,6 +1698,7 @@ function validateProgram(code, liveEdit){
           break;
         }
       }
+      checkMoveAfterRotation(_lMotion,srcI);
       validateFirstPositioningMove(srcI,hasAxis,/\bFMAX\b/.test(_lMotion));
       // M5 takes effect at the end of the block, after the move above.
       applyValidatorMEnd(_embeddedMs);
@@ -1192,6 +1712,7 @@ function validateProgram(code, liveEdit){
       } else if(/\bR0\b/.test(_lMotion)){
         valRcState=''; valRcLine=-1;
       }
+      validateCycleCallByM(_embeddedMs,srcI);
       // A Z move under RL/RR has no lateral edge to offset against. Do not
       // classify a repeated XY coordinate or a feed-only block as a Z move.
       var _isIX4=/(?:^|\s)IX/.test(_lMotion), _isIY4=/(?:^|\s)IY/.test(_lMotion);
@@ -1235,17 +1756,45 @@ function validateProgram(code, liveEdit){
       if(!_chfm||parseFloat(_chfm[1])<=0)
         probs.push({line:srcI,sev:'err',msg:'Chamfer length must be greater than 0'});
 
+    // ── CYCL DEF 7, 8, 10: act at once, the cycle armed for CYCL CALL stays ──
+    } else if(/^CYCL DEF (?:7|8|10)(?=[.\s]|$)/.test(u)){
+      var _tfRow=readTransformRow(u,valTransformDef,valTransform);
+      if(!_tfRow) probs.push({line:srcI,sev:'err',msg:'Faulty block \u2014 expected: CYCL DEF <number>.<sub-block>'});
+      else {
+        for(var _tfi=0;_tfi<_tfRow.issues.length;_tfi++)
+          probs.push({line:srcI,sev:_tfRow.issues[_tfi].sev,msg:_tfRow.issues[_tfi].msg});
+        valTransformDef=_tfRow.open; valTransformLine=srcI;
+        if(_tfRow.cycle===10&&(valRcState==='RL'||valRcState==='RR')){
+          probs.push({line:srcI,sev:'warn',msg:'CYCL DEF 10 cancels the active radius comp. '+valRcState+' \u2014 program it again after the rotation'});
+          valRcState=''; valRcLine=-1;
+        }
+        if(_tfRow.next){
+          checkTransformUnderComp(_tfRow.next,'CYCL DEF '+_tfRow.cycle,srcI);
+          if(_tfRow.next.angle!==valTransform.angle) valRotationMove=true;
+          changeValTransform(_tfRow.next);
+        }
+      }
+
     // ── CYCL DEF ──
     } else if(u.indexOf('CYCL DEF')===0){
       var _cnum=u.match(/CYCL\s+DEF\s+(\d+)/);
-      var _supportedCycle=_cnum&&['200','201','208','209'].indexOf(_cnum[1])>=0;
+      var _supportedCycle=_cnum&&!!CYCLE_Q_PARAMS[_cnum[1]], _isPreset=!!_cnum&&_cnum[1]==='247';
+      var _isPattern=!!_cnum&&(_cnum[1]==='220'||_cnum[1]==='221'); // leaves the machining cycle and M89 active
       if(!_cnum) probs.push({line:srcI,sev:'err',msg:'Faulty block \u2014 expected: CYCL DEF <number>'});
-      else if(!_supportedCycle) probs.push({line:srcI,sev:'err',msg:'CYCL DEF '+_cnum[1]+' is not supported by the simulator (supported: 200, 201, 208, 209)'});
+      else if(!_supportedCycle) probs.push({line:srcI,sev:'err',msg:'CYCL DEF '+_cnum[1]+' is not supported by the simulator (supported: '+SUPPORTED_CYCLES+')'});
       var _qd=u.match(/Q200\s*=\s*([+-]?[\d.]+)/); if(_qd&&parseFloat(_qd[1])<0) probs.push({line:srcI,sev:'warn',msg:'Q200 (safety clearance) must be >= 0'});
       var _qd2=u.match(/Q201\s*=\s*([+-]?[\d.]+)/); if(_qd2&&parseFloat(_qd2[1])>0) probs.push({line:srcI,sev:'err',msg:'Q201 depth must be negative (below surface) — the cycle will not cut'});
       var _qd3=u.match(/Q335\s*=\s*([+-]?[\d.]+)/); if(_qd3&&parseFloat(_qd3[1])<=0) probs.push({line:srcI,sev:'err',msg:'Q335 bore diameter must be greater than 0'});
       var _qd4=u.match(/Q206\s*=\s*\+?(\d*\.?\d+)/); if(_qd4&&parseFloat(_qd4[1])===0) probs.push({line:srcI,sev:'err',msg:'Q206 feed rate may not be 0'});
-      hasCycleDef=!!_supportedCycle; lastCycleLine=srcI; activeCycleDef=!!_supportedCycle;
+      if(_isPreset){
+        checkTransformUnderComp(NO_TRANSFORM,'CYCL DEF 247',srcI);
+        valRotationMove=valTransform.angle!==0;
+        changeValTransform(NO_TRANSFORM);
+      } else if(!_isPattern){
+        valModalCycle=false; // a new machining cycle cancels M89
+        hasCycleDef=!!_supportedCycle; lastCycleLine=srcI; activeCycleDef=!!_supportedCycle;
+        valCallCycleNum=_cnum?parseInt(_cnum[1]):0;
+      }
       valCycleQ={}; valCycleQSeen={}; valCycleLine=srcI; valCycleNum=_cnum?parseInt(_cnum[1]):0; valInCycle=true;
       var _inlineQRe=/Q(\d+)\s*=\s*(.*?)(?=\s+Q\d+\s*=|$)/ig, _inlineQm;
       while((_inlineQm=_inlineQRe.exec(u))){
@@ -1260,12 +1809,34 @@ function validateProgram(code, liveEdit){
 
     // ── CYCL CALL ──
     } else if(u.indexOf('CYCL CALL')===0){
-      if(u!=='CYCL CALL') probs.push({line:srcI,sev:'err',msg:'Unsupported tokens after CYCL CALL'});
+      var _callPos=toks[2]==='POS', _callMInfo=analyzeMFunctionTail(toks,2);
+      var _callTokens=_callMInfo.motionTokens, _callMotion=_callTokens.join(' ');
+      validateMTail(_callMInfo,srcI,'cycle call');
+      applyValidatorMStart(_callMInfo.codes);
+      if(toks[2]==='PAT') probs.push({line:srcI,sev:'err',msg:'CYCL CALL PAT (PATTERN DEF, point tables) is not supported by the simulator'});
+      else if(!_callPos){
+        if(_callTokens.length>2) probs.push({line:srcI,sev:'err',msg:'Unsupported tokens after CYCL CALL'});
+      } else {
+        rejectUnknownTokens(_callTokens,3,[/^I?[XYZ][+-]?\d+(?:\.\d+)?$/, /^(?:FMAX|FAUTO|F\+?\d+(?:\.\d+)?)$/],srcI);
+        rejectDuplicateFields(_callTokens,3,srcI);
+        validatePositioningFeed(_callTokens,srcI);
+        if(!/\sI?X[+-]?\d/.test(_callMotion)||!/\sI?Y[+-]?\d/.test(_callMotion)||!/\sI?Z[+-]?\d/.test(_callMotion))
+          probs.push({line:srcI,sev:'err',msg:'CYCL CALL POS requires all three coordinates X, Y and Z'});
+        var _callEnd=cartesianArcEnd(_callMotion,{x:valLastX,y:valLastY,z:null});
+        validateArcEnd(_callEnd,srcI);
+        valRotationMove=false;
+        if(_callEnd.x!==null) valLastX=_callEnd.x; if(_callEnd.y!==null) valLastY=_callEnd.y;
+        valHasXYTangent=false; lastRcWasArc=false;
+        validateFirstPositioningMove(srcI,true,/\bFMAX\b/.test(_callMotion));
+        if(firstMoveLine<0) firstMoveLine=srcI;
+      }
       if(!hasCycleDef) probs.push({line:srcI,sev:'err',msg:'No cycle defined \u2014 CYCL DEF missing before CYCL CALL'});
+      else valCycleRan=true;
       if(valRcState==='RL'||valRcState==='RR')
         probs.push({line:srcI,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 program R0 before CYCL CALL'});
-      if(valCycleNum===209 && !(valSpindleS>0))
+      if(valCallCycleNum===209 && !(valSpindleS>0))
         probs.push({line:srcI,sev:'err',msg:'CYCL 209 requires a positive S on the current TOOL CALL'});
+      applyValidatorMEnd(_callMInfo.codes);
 
     // ── M functions ──
     } else if(/^M\d+/.test(u)){
@@ -1290,6 +1861,8 @@ function validateProgram(code, liveEdit){
     }
   }
 
+  closeTransformDefinition();
+
   // Final checks
   if(!hasBegin) probs.push({line:0,sev:'err',msg:'BEGIN PGM missing'});
   if(!hasEnd)   probs.push({line:lines.length-1,sev:'err',msg:'END PGM missing'});
@@ -1300,7 +1873,13 @@ function validateProgram(code, liveEdit){
   if(_cylPending) probs.push({line:lines.length-1,sev:'err',msg:'BLK FORM CYLINDER is missing its 0.2 radius/top block'});
   if((valRcState==='RL'||valRcState==='RR') && !liveEdit) probs.push({line:valRcLine,sev:'err',msg:'Radius comp. '+valRcState+' still active at END PGM \u2014 cancel with R0'});
 
-  return probs;
+  // A block inside a jump loop or a repeated label is validated on every pass.
+  var _seenProblem={};
+  return probs.filter(function(p){
+    var key=p.line+'|'+p.sev+'|'+p.msg;
+    if(_seenProblem[key]) return false;
+    return _seenProblem[key]=true;
+  });
 }
 
 // Keep diagnostics produced only while constructing the real toolpath (for
@@ -1373,6 +1952,15 @@ function parseProgramBounded(code){
   // anywhere in the rest of the program into the stale cycle object instead
   // of qVars — silently breaking any Q-parameter reused after a cycle.
   var inCycleParamBlock = false;
+  // Cycles 7, 8, 10 and 247 act at once and leave activeCycle, the cycle armed
+  // for CYCL CALL/M99/M89, alone. Everything below works in programmed
+  // coordinates; appendSegment places the finished segment on the workpiece.
+  var transform = NO_TRANSFORM;
+  var transformDef = null;  // open CYCL DEF 7/8/10 definition (its .0 row was read)
+  // Cycles 220, 221 and 247 act at once too, but after their Q rows: this object
+  // receives them instead of activeCycle. A pattern then waits for runPattern().
+  var defActiveParams = null;
+  var pendingPattern = null;
   // start above the (default) stock; adjusted after we know blkMax
   var pos = {x:0,y:0,z:0};
   var sub = [];
@@ -1380,7 +1968,32 @@ function parseProgramBounded(code){
   function checkBudget(count,line){
     if(!isFinite(count)||count<0||generatedWork+count>PROGRAM_SEGMENT_LIMIT) throw programBudgetError(line);
   }
+  function placeSegment(segment){
+    var tf=transform;
+    segment.trans=tf;
+    segment.from=transformPoint(tf,segment.from); segment.to=transformPoint(tf,segment.to);
+    if(segment.rcGeom){
+      // One copy per contour element: compensation groups segments by it.
+      if(!segment.rcGeom.placed) segment.rcGeom.placed=placeGeom(tf,segment.rcGeom);
+      segment.rcGeom=segment.rcGeom.placed;
+    }
+    if(segment.apprSpec) segment.apprSpec.programmedEnd=transformPoint(tf,segment.apprSpec.programmedEnd);
+    if(segment.depSpec) segment.depSpec.end=transformPoint(tf,segment.depSpec.end);
+    if(tf.mirrored){
+      segment.rc=mirroredSide(segment.rc);
+      if(segment.apprSpec) segment.apprSpec.side=mirroredSide(segment.apprSpec.side);
+      if(segment.depSpec) segment.depSpec.side=mirroredSide(segment.depSpec.side);
+    }
+  }
+  // The tool does not move: only its programmed coordinates change.
+  function changeTransform(next){
+    if(sameTransform(next,transform)) return;
+    var place=transformPoint(transform,pos);
+    transform=next;
+    pos=untransformPoint(transform,place);
+  }
   function appendSegment(segment){
+    if(!transform.identity) placeSegment(segment);
     if(segment.cc===undefined) segment.cc=_metaCC;
     if(segment.cycleType===undefined) segment.cycleType=_metaCycleType;
     if(segment.qSnapId===undefined) segment.qSnapId=_metaQSnapId;
@@ -1590,6 +2203,12 @@ function parseProgramBounded(code){
     return null;
   }
 
+  // End direction of a finished segment in programmed coordinates.
+  function programmedEndTangent(seg){
+    var tangent=exactEndTangent(seg);
+    return tangent&&!transform.identity?untransformVector(transform,tangent):tangent;
+  }
+
   function exactEndTangent(seg){
     if(!seg) return null;
     var dx=seg.to.x-seg.from.x,dy=seg.to.y-seg.from.y;
@@ -1618,6 +2237,7 @@ function parseProgramBounded(code){
 
   // --- expand LBL/CALL LBL (shared helper) ---
   var expandedProg = expandLblLines(lines, parseProblems);
+  if(expandedProg.endlessLoop) throw programBudgetError(expandedProg.endlessLoop.line,expandedProg.endlessLoop.msg);
   // --- end LBL expansion ---
 
   var pendingMoves=[];
@@ -1651,7 +2271,10 @@ function parseProgramBounded(code){
     if(q201 === 0) return;
     var depth  = q201;            // <= 0  (A1: exactly 0 => no sub-surface motion)
     var depthZ = surfZ + depth;
-    if(cy.type===200){
+    if(cy.type===251||cy.type===252||cy.type===253){
+      millPocket(cy, srcLine, rc, {surfZ:surfZ, safeZ:safeZ, safe2Z:safe2Z, depthZ:depthZ, clearance:q200});
+    }
+    else if(cy.type===200){
       /*
        * CYCL DEF 200 — Drilling (Heidenhain)
        * Q200 = safety clearance (incremental above Q203)
@@ -1775,7 +2398,9 @@ function parseProgramBounded(code){
       }
       // Q351 selects climb/conventional milling. M4 reverses the physical
       // spindle direction, so the XY helix direction must reverse as well.
-      var dir = (q351 === -1 ? -1 : 1) * (spindleDir === -1 ? -1 : 1);
+      // Mirroring does not change the type of milling (cycles manual p. 84), so
+      // the programmed direction is reversed before the mirror reverses it again.
+      var dir = (q351 === -1 ? -1 : 1) * (spindleDir === -1 ? -1 : 1) * (transform.mirrored ? -1 : 1);
       var cx2 = pos.x, cy2 = pos.y;
       // Each ring chooses its own subdivision by radius and chord tolerance.
       var oldFeed = feed;
@@ -2131,6 +2756,318 @@ function parseProgramBounded(code){
     }
   }
 
+  // Checks the parameters of Cycles 220, 221 and 251-253. The text and the line are
+  // those of the validator, so Problems shows each message once.
+  function cycleParamsUsable(cy){
+    var required=CYCLE_Q_PARAMS[cy.type].required;
+    var issues=required.filter(function(q){ return cy[q]===undefined; })
+      .map(function(q){ return 'CYCL '+cy.type+': missing required parameter '+q; }).concat(cycleRangeIssues(cy));
+    issues.forEach(function(msg){ pushParseProblem(parseProblems,{line:cy.line,sev:'err',msg:msg}); });
+    return !issues.length&&!Object.keys(cy).some(function(q){ return cy[q]!==cy[q]; });
+  }
+
+  // Cycles 251 RECTANGULAR POCKET, 252 CIRCULAR POCKET and 253 SLOT MILLING
+  // (cycles manual pp. 179-200). All three contours are rectangles with rounded
+  // corners; a circle and a slot have the largest possible corner radius. The path
+  // is built in the local system of the contour (see pocketPlacement) and starts
+  // and ends every lap at the left end (-u,0). The manual gives the order of the
+  // operations and the approach; the laps between them are our interpretation.
+  function millPocket(cy,srcLine,rc,levels){
+    var name='CYCL '+cy.type, slot=cy.type===253, round=cy.type===252;
+    if(!cycleParamsUsable(cy)) return;
+    function warn(msg){ pushParseProblem(parseProblems,{line:srcLine,sev:'warn',msg:name+': '+msg}); }
+    function fail(msg){ pushParseProblem(parseProblems,{line:srcLine,sev:'err',msg:name+': '+msg+' \u2014 no cutting path generated'}); }
+    function mm(value){ return String(Math.round(value*1000)/1000)+' mm'; }
+
+    var EPS=1e-6, work=pocketWork(cy), side=cy.Q368, floor=cy.Q369, depth=levels.surfZ-levels.depthZ;
+    var tool=getToolByNum(toolNum), effR=effectiveCompRadius(tool,curDRpgm);
+    var place=pocketPlacement(cy,pos), frame=place.frame, start={x:pos.x,y:pos.y};
+    if(!(effR>0)){ fail('effective tool radius (R+DR) is '+mm(effR)+', must be greater than 0'); return; }
+    if(slot&&cy.Q218<cy.Q219-EPS){ fail('the slot length Q218 must not be smaller than the slot width Q219'); return; }
+    // Half sides of the finished contour as seen by the tool center.
+    var endU=place.length/2-effR, endV=place.width/2-effR, size=round?'Q223':slot?'Q219':'Q218/Q219';
+    if(endV-side<-EPS){
+      fail('the tool (\u00d8 '+mm(2*effR)+') is too large for '+size+(side>0?' with the allowance Q368':'')); return;
+    }
+    var corner=slot||round?place.width/2:(cy.Q220||effR);
+    if(corner>place.width/2+EPS){ fail('the corner radius Q220 is larger than half the shorter side'); return; }
+    if(corner<effR-EPS) warn('the corner radius Q220 is smaller than the tool radius \u2014 the corners get '+mm(effR));
+    if(floor>=depth-EPS&&floor>0){ fail('the allowance for floor Q369 must be smaller than the depth Q201'); return; }
+    if(!work.rough&&!work.side&&!work.floor){
+      warn('Q215=2 finishes only the allowances Q368 and Q369; both are 0 \u2014 nothing is machined'); return;
+    }
+    var roughU=Math.max(0,endU-side), roughV=Math.max(0,endV-side);
+    endU=Math.max(0,endU); endV=Math.max(0,endV);
+    function cornerOffset(allowance){ return Math.max(0,corner-effR-allowance); }
+
+    // Plunging (Q366, pp. 184-186, 191-193, 199). The tool table has no cutting
+    // width RCUTS in mm, only the number of center-cutting teeth. So the helix
+    // has the radius for an unknown width, and without enough room only a
+    // center-cutting tool may take a shorter path.
+    var strategy=cy.Q366, ramp=tool?Number(tool.ANGLE)||0:0, notCenterCutting=!!tool&&tool.RCUTS===0;
+    var slope=Math.tan(Math.min(ramp,89)*Math.PI/180), helixR=0, stroke=0, infeed=cy.Q202;
+    if(tool&&tool.LCUTS>0) infeed=Math.min(infeed,tool.LCUTS);
+    if(work.rough){
+      if(round&&strategy===0&&ramp!==0&&ramp!==90){
+        fail('vertical plunging Q366=0 requires ANGLE 0 or 90 in the tool table (T'+toolNum+' has '+ramp+')'); return;
+      }
+      if(strategy>0&&!(ramp>0)){
+        fail('Q366='+strategy+' requires a plunging angle ANGLE other than 0 in the tool table (T'+toolNum+')'); return;
+      }
+      if(strategy===1&&!slot){
+        helixR=Math.min(effR,roughV);
+        if(helixR<effR-EPS){
+          if(notCenterCutting){ fail('not enough room for helical plunging with T'+toolNum+' (RCUTS=0)'); return; }
+          warn('not enough room for the full plunging helix \u2014 reduced to the radius '+mm(helixR)+'; the control does this only with suppressPlungeErr=on');
+          if(helixR<0.01) helixR=0;
+        }
+      } else if(strategy>0){
+        // At least twice the tool diameter in a pocket, the whole slot in a slot.
+        var wanted=slot?Infinity:Math.max(4*effR,(infeed+levels.clearance)/slope);
+        stroke=Math.min(wanted,slot?2*(roughU-roughV):2*roughU);
+        if(stroke<0.01||(notCenterCutting&&stroke<(slot?2:4)*effR-EPS)){
+          fail('not enough room for reciprocating plunging with T'+toolNum); return;
+        }
+      }
+    }
+
+    // Spindle direction, climb/up-cut and mirroring as in Cycle 208.
+    var dir=(cy.Q351===-1?-1:1)*(spindleDir===-1?-1:1)*(transform.mirrored?-1:1);
+    // At most 1.41 x R between two laps, so that sharp corners leave no material.
+    var lap=(slot?1:Math.min(cy.Q370,1.41))*effR;
+    var homeU=slot?(place.width-place.length)/2:0; // start of every infeed
+    var oldFeed=feed;
+    function feedRate(value){ return value==='FAUTO'?toolCallFeed:value; }
+    // Q439: the feed refers to the tool center or, on arcs, to the cutting edge.
+    var plungeOp={feed:feedRate(cy.Q206),edge:cy.Q439===3}, roughOp={feed:feedRate(cy.Q207),edge:cy.Q439===3};
+    var finishFeed=feedRate(cycleQ(cy,385,cy.Q207));
+    var sideOp={feed:finishFeed,edge:cy.Q439>=1}, floorOp={feed:finishFeed,edge:cy.Q439>=2};
+    function arcFeed(op,r){ return op.edge?op.feed*Math.max(0.1,r/(r+effR)):op.feed; }
+
+    function go(u,v,z,rapid){
+      var target=transformPoint(frame,{x:u,y:v,z:z});
+      pushSeg(target,!!rapid,srcLine,rc);
+    }
+    function line(u,v,op){ feed=op.feed; go(u,v,pos.z); }
+    function arc(cu,cv,r,a0,sweep,z,op){
+      var n=Math.max(2,Math.ceil(cycleArcSegments(r)*Math.abs(sweep)/(2*Math.PI))), z0=pos.z;
+      feed=arcFeed(op,r);
+      for(var k=1;k<=n;k++){
+        var a=a0+sweep*k/n;
+        go(cu+r*Math.cos(a),cv+r*Math.sin(a),z0+(z-z0)*k/n);
+      }
+    }
+    function rapidZ(z){ feed=9999; pushSeg({x:pos.x,y:pos.y,z:z},true,srcLine,rc,true,true); }
+    function rapidXY(u,v){ feed=9999; go(u,v,pos.z,true); }
+    function above(z){ return Math.min(levels.safeZ,z+levels.clearance); }
+
+    // One lap around the contour with the half sides u, v and the corner radius r.
+    function lapAround(u,v,r,op){
+      var corners=[[-1,-1,Math.PI],[1,-1,-Math.PI/2],[1,1,0],[-1,1,Math.PI/2]];
+      for(var ci=0;ci<4;ci++){
+        var cu=corners[ci][0]*(u-r), cv=corners[ci][1]*dir*(v-r), a0=corners[ci][2]*dir;
+        line(cu+r*Math.cos(a0),cv+r*Math.sin(a0),op);
+        if(r>EPS) arc(cu,cv,r,a0,dir*Math.PI/2,pos.z,op);
+      }
+      line(-u,0,op);
+    }
+    // Clears one level from the inside out. The tool has reached the depth on the
+    // center line, having used the length `reach` to both sides of the center.
+    function clearLevel(u,v,r,reach,op,atLeftEnd){
+      var laps=v>EPS?Math.ceil((round?v-reach:v)/lap-1e-9):0, end=Math.max(u-v,reach);
+      checkBudget(laps*8,srcLine);
+      if(end>EPS){
+        line(end,0,op);
+        if(laps||!atLeftEnd) line(-end,0,op); // else the slot is finished at its right end
+      }
+      if(round){
+        if(laps>0){
+          var n=cycleArcSegments(v)*laps;
+          for(var k=1;k<=n;k++){
+            var rk=reach+(v-reach)*k/n, a=Math.PI+dir*2*Math.PI*laps*k/n;
+            feed=arcFeed(op,rk); go(rk*Math.cos(a),rk*Math.sin(a),pos.z);
+          }
+        }
+        if(v>EPS) arc(0,0,v,Math.PI,dir*2*Math.PI,pos.z,op);
+        return;
+      }
+      for(var li=1;li<=laps;li++){
+        var inset=v*(1-li/laps);
+        line(-(u-inset),0,op);
+        lapAround(u-inset,v-inset,Math.max(0,r-inset),op);
+      }
+    }
+    // Semicircle between the wall at (-u,0) and the point `distance` away from it.
+    function leaveWall(u,distance,op){ if(distance>EPS) arc(-u+distance/2,0,distance/2,Math.PI,dir*Math.PI,pos.z,op); }
+    function approachWall(u,distance,op){ if(distance>EPS) arc(-u+distance/2,0,distance/2,0,dir*Math.PI,pos.z,op); }
+    // Out of the pocket wall, up, and back to the start of the next infeed.
+    function retract(u,v,z,op){
+      if(v>EPS){ leaveWall(u,Math.min(levels.clearance,v),op); rapidZ(above(z)); }
+      else rapidZ(levels.safeZ); // slot width = tool diameter (p. 194)
+      rapidXY(homeU,0);
+    }
+    function plunge(z){
+      if(helixR>0){
+        line(helixR,0,plungeOp);
+        var turns=Math.max(1,Math.ceil((pos.z-z)/(2*Math.PI*helixR*slope)-1e-9));
+        arc(0,0,helixR,0,dir*2*Math.PI*turns,z,plungeOp);
+        arc(0,0,helixR,0,dir*2*Math.PI,z,plungeOp);
+        return helixR;
+      }
+      feed=plungeOp.feed;
+      if(!stroke){ go(homeU,0,z); return 0; }
+      var u=homeU, way=1;
+      while(pos.z>z+1e-9){
+        var left=way*stroke/2-u, drop=Math.abs(left)*slope;
+        if(pos.z-drop<=z){ u+=way*(pos.z-z)/slope; go(u,0,z); }
+        else { u=way*stroke/2; go(u,0,pos.z-drop); }
+        way=-way;
+      }
+      return stroke/2;
+    }
+    function depthSteps(total,step){
+      checkBudget(Math.ceil(total/step)*4,srcLine);
+      var list=[];
+      for(var done=0;done<total-EPS;){ done=Math.min(total,done+step); list.push(levels.surfZ-done); }
+      return list;
+    }
+
+    // Pre-position: to another XY only at the 2nd set-up clearance or higher.
+    var home=transformPoint(frame,{x:homeU,y:0,z:0}), top=Math.max(levels.safeZ,levels.safe2Z);
+    if(Math.hypot(home.x-pos.x,home.y-pos.y)>EPS){
+      if(pos.z<top) rapidZ(top);
+      rapidXY(homeU,0);
+    }
+    rapidZ(levels.safeZ);
+
+    var roughDepth=depth-floor, li2;
+    if(work.rough){
+      var steps=depthSteps(roughDepth,infeed), previous=levels.surfZ;
+      for(li2=0;li2<steps.length;li2++){
+        rapidZ(above(previous));
+        var reach=plunge(steps[li2]);
+        clearLevel(roughU,roughV,slot||round?roughV:cornerOffset(side),reach,roughOp,slot&&strategy===0);
+        retract(roughU,roughV,steps[li2],roughOp);
+        previous=steps[li2];
+      }
+    }
+    if(work.side){
+      // First the walls, down to the allowance for floor (Q338 = infeed).
+      var distance=Math.min(side+levels.clearance,endV), walls=depthSteps(roughDepth,cy.Q338||roughDepth);
+      if(pos.z<above(walls[0])) rapidZ(above(walls[0]));
+      rapidXY(-endU+distance,0);
+      rapidZ(above(walls[0]));
+      for(li2=0;li2<walls.length;li2++){
+        feed=plungeOp.feed; go(-endU+distance,0,walls[li2]);
+        approachWall(endU,distance,sideOp);
+        lapAround(endU,endV,slot||round?endV:cornerOffset(0),sideOp);
+        leaveWall(endU,distance,sideOp);
+      }
+      rapidZ(above(walls[walls.length-1]));
+      rapidXY(homeU,0);
+    }
+    if(work.floor){
+      // Then the floor in one infeed, approached tangentially in the Z plane.
+      var dip=Math.min(floor+levels.clearance,slot?2*(roughU-roughV):roughU), dipU=slot?homeU:-dip;
+      rapidZ(above(levels.depthZ+floor));
+      rapidXY(dipU,0);
+      feed=plungeOp.feed;
+      go(dipU,0,Math.min(pos.z,levels.depthZ+dip));
+      if(dip>EPS) for(var di=1,dn=Math.max(8,Math.ceil(cycleArcSegments(dip)/4));di<=dn;di++)
+        go(dipU+dip*(1-Math.cos(Math.PI/2*di/dn)),0,levels.depthZ+dip*(1-Math.sin(Math.PI/2*di/dn)));
+      clearLevel(endU,endV,slot||round?endV:cornerOffset(0),0,floorOp,false);
+      retract(endU,endV,levels.depthZ,floorOp);
+    }
+    rapidZ(top);
+    // The manual warns only for Cycle 253 that the end position can differ.
+    if(!slot||!cy.Q367){ feed=9999; pushSeg({x:start.x,y:start.y,z:pos.z},true,srcLine,rc); }
+    feed=oldFeed;
+  }
+
+  // Cycles 220 and 221 are DEF-active: they call the last machining cycle at every
+  // point as soon as their last parameter is read (cycles manual pp. 262-268).
+  // Their Q200, Q203, Q204 and Q224 replace the same parameters of that cycle, also
+  // for later calls (p. 263).
+  function runPattern(){
+    var pattern=pendingPattern; pendingPattern=null;
+    if(!activeCycle||rcState==='RL'||rcState==='RR'||radiusCompBlocked) return; // reported by the validator
+    if(!cycleParamsUsable(pattern)) return;
+    var line=pattern.line, q;
+    var cycle={}, allowed=CYCLE_Q_PARAMS[activeCycle.type].allowed;
+    for(q in activeCycle) cycle[q]=activeCycle[q];
+    for(q in pattern) if(allowed[q]) cycle[q]=pattern[q];
+    activeCycle=cycle;
+
+    var count=patternCount(pattern), savedOrigin=_metaOriginLine, savedType=_metaCycleType, oldFeed=feed;
+    checkBudget(count*2,line);
+    _metaOriginLine=pattern.originLine; _metaCycleType=cycle.type;
+    var safeZ=cycle.Q203+cycle.Q200, high=Math.max(safeZ,cycle.Q203+cycle.Q204), low={};
+    for(q in cycle) low[q]=cycle[q];
+    low.Q204=cycle.Q200; // the tool stays at the set-up clearance between two points
+    var previous=null, problemCount=parseProblems.length;
+    for(var i=0;i<count;i++){
+      var point=patternPoint(pattern,i);
+      blockIndex++; // Single Block stops between the points (p. 262)
+      feed=9999;
+      if(!i) pushSeg({x:pos.x,y:pos.y,z:high},true,line,rcState,true);
+      if(pattern.type===220&&pattern.Q365===1&&previous&&Math.hypot(pos.x-previous.x,pos.y-previous.y)<1e-6){
+        var n=Math.ceil(cycleArcSegments(pattern.Q244/2)*Math.abs(patternAngleStep(pattern))/360);
+        for(var k=1;k<n;k++){
+          var between=patternPoint(pattern,i-1+k/n);
+          pushSeg({x:between.x,y:between.y,z:pos.z},true,line,rcState);
+        }
+      }
+      pushSeg({x:point.x,y:point.y,z:pos.z},true,line,rcState);
+      executeCycle(pattern.Q301===0&&i<count-1?low:cycle,line,rcState);
+      if(!i&&parseProblems.slice(problemCount).some(function(p){ return p.sev==='err'; })) break;
+      previous=point;
+    }
+    feed=oldFeed;
+    _metaOriginLine=savedOrigin; _metaCycleType=savedType;
+  }
+
+  // One waiting contour element: an exact arc (geom) or a straight line.
+  function pushPendingMove(mv){
+    if(!mv.geom) return pushContourLine(mv.target, mv.rapid, mv.srcLine, mv.rc, mv.rcActivation, mv.kind||'L');
+    pushContourArc(mv.geom, mv.rapid, mv.srcLine, mv.rc, Math.PI/32);
+    return mv.geom;
+  }
+
+  // RND between two contour elements of which at least one is an arc. All three
+  // pieces stay exact primitives, so RL/RR is calculated analytically.
+  function insertArcCorner(mv,nextMv,mod){
+    var line=mod.line!=null?mod.line:mv.srcLine, corner=mv.target;
+    var before=mv.geom||lineGeom(mv.from,corner,mv.srcLine,'L');
+    var after=nextMv.geom||lineGeom(nextMv.from,nextMv.target,nextMv.srcLine,'L');
+    var fit=null;
+    if(mod.type==='CHF')
+      pushParseProblem(parseProblems,{line:line,sev:'err',msg:'CHF is possible only between two straight lines \u2014 use RND next to an arc'});
+    else {
+      fit=_rndFit(_rcNominalPrimitive(before),_rcNominalPrimitive(after),mod.r);
+      if(!fit) pushParseProblem(parseProblems,{line:line,sev:'err',msg:'RND does not fit between the adjacent contour moves \u2014 modifier ignored'});
+    }
+    if(!fit||fit.tangential){ pushPendingMove(mv); return; }
+    var p1={x:fit.start.x,y:fit.start.y,z:corner.z}, p2={x:fit.end.x,y:fit.end.y,z:corner.z};
+    if(mv.geom){
+      var g=mv.geom;
+      pushContourArc(arcGeom(g.from,p1,g.cx,g.cy,g.r,g.a0,g.sweep-fit.trimBefore,mv.srcLine,g.kind),mv.rapid,mv.srcLine,mv.rc,Math.PI/32);
+    } else pushContourLine(p1,mv.rapid,mv.srcLine,mv.rc,mv.rcActivation,mv.kind||'L');
+    var programmedFeed=feed, rapid=mod.rapid!=null?mod.rapid:mv.rapid;
+    if(mod.feed!=null) feed=mod.feed;
+    pushContourArc(arcGeom(p1,p2,fit.cx,fit.cy,mod.r,fit.a0,fit.sweep,line,'RND'),rapid,line,mv.rc,Math.PI/36);
+    feed=programmedFeed;
+    nextMv.from=pointCopy(p2);
+    if(nextMv.geom){
+      var h=nextMv.geom;
+      nextMv.geom=arcGeom(p2,h.to,h.cx,h.cy,h.r,h.a0+fit.trimAfter,h.sweep-fit.trimAfter,nextMv.srcLine,h.kind);
+    }
+  }
+
+  // The compensation reads the mark on the element that is in the toolpath.
+  function markAfterDegenerateChf(geom){
+    (geom.placed||geom).afterDegenerateChf=true;
+  }
+
   function flushPending(){
     // Iterating the batch below reassigns the shared modal `feed` per move —
     // including 9999 for FMAX rapids and any per-move feed set inside a fixed
@@ -2158,17 +3095,18 @@ function parseProgramBounded(code){
       pos={x:mv.from.x, y:mv.from.y, z:mv.from.z};
       if(mod && mi+1>=pendingMoves.length){
         pushParseProblem(parseProblems,{line:mod.line!=null?mod.line:mv.srcLine,sev:'err',msg:mod.type+' has no following contour move \u2014 modifier ignored'});
-        pushContourLine(mv.target, mv.rapid, mv.srcLine, mv.rc, mv.rcActivation, 'L');
+        pushPendingMove(mv);
         if(mv.m99 && activeCycle) executeCycle(activeCycle, mv.srcLine, mv.rc);
         continue;
       }
       if(!mod){
-        var plainGeom=pushContourLine(mv.target, mv.rapid, mv.srcLine, mv.rc, mv.rcActivation, 'L');
-        if(mv.afterDegenerateChf) plainGeom.afterDegenerateChf=true;
+        var plainGeom=pushPendingMove(mv);
+        if(mv.afterDegenerateChf) markAfterDegenerateChf(plainGeom);
         if(mv.m99 && activeCycle) executeCycle(activeCycle, mv.srcLine, mv.rc);
         continue;
       }
       var nextMv=pendingMoves[mi+1];
+      if(mv.geom||nextMv.geom){ insertArcCorner(mv,nextMv,mod); continue; }
       var corner=mv.target;
       var in_dx=corner.x-pos.x, in_dy=corner.y-pos.y;
       var in_l=Math.sqrt(in_dx*in_dx+in_dy*in_dy);
@@ -2194,7 +3132,7 @@ function parseProgramBounded(code){
       var p1={x:corner.x-u_in.x*dist, y:corner.y-u_in.y*dist, z:corner.z};
       var p2={x:corner.x+u_out.x*dist, y:corner.y+u_out.y*dist, z:corner.z};
       var incomingGeom=pushContourLine(p1, mv.rapid, mv.srcLine, mv.rc, mv.rcActivation, 'L');
-      if(mv.afterDegenerateChf) incomingGeom.afterDegenerateChf=true;
+      if(mv.afterDegenerateChf) markAfterDegenerateChf(incomingGeom);
       var _modifierFeed=feed;
       var _modifierRapid=mv.rapid;
       if(mod.feed!=null) feed=mod.feed;
@@ -2232,6 +3170,70 @@ function parseProgramBounded(code){
     _metaCC=_savedCC; _metaCycleType=_savedCycleType; _metaQSnapId=_savedQSnapId; _metaOriginLine=_savedOriginLine;
   }
 
+  // True when the next contour-relevant block rounds or chamfers this corner.
+  function cornerModifierFollows(index){
+    for(var ni=index+1;ni<expandedProg.length;ni++){
+      var text=normalizeNcBlockWhitespace(expandedProg[ni].text.toUpperCase().replace(/;.*$/,''))
+        .replace(/^\d+ (?=[A-Z])/,'');
+      if(!text||/^(?:CC\b|(?:FN\s*[0-4]\s*:\s*)?Q\d+\s*=)/.test(text)) continue;
+      return /^(?:RND|CHF)\b/.test(text);
+    }
+    return false;
+  }
+
+  // An arc joins the waiting batch only for an RND next to it.
+  function flushBeforeArc(){
+    if(!(pendingMoves.length&&pendingMoves[pendingMoves.length-1].modifier)) flushPending();
+  }
+
+  // Returns true when the block ends the program (M2/M30).
+  function finishArcBlock(index,geom,target,kind,codes,callCycle,feedState,srcLine){
+    var mv={from:pointCopy(pos),target:pointCopy(target),geom:geom,kind:kind,rapid:feedState.rapid,srcLine:srcLine,
+      originLine:_metaOriginLine,rc:rcState,feed:feed,spindleOn:spindleOn,spindleDir:spindleDir,spindleS:spindleS,
+      coolantOn:coolantOn,blockIdx:blockIndex,modifier:null,rcActivation:false,m99:callCycle,mCodes:codes.slice(),
+      cc:curCC,cycleType:activeCycle?activeCycle.type:0,qSnapId:curQSnapId};
+    pendingMoves.push(mv);
+    pos=pointCopy(target);
+    applyKnownMEnd(codes);
+    mv.spindleAfter=spindleOn; mv.spindleDirAfter=spindleDir; mv.coolantAfter=coolantOn;
+    endPositioningFeed(feedState);
+    var stops=codes.some(function(m){ return /^(?:M0|M2|M6|M30)$/.test(m); });
+    if(callCycle||stops||!cornerModifierFollows(index)) flushPending();
+    return stops?finishMControlBlock(codes,srcLine):false;
+  }
+
+  // CYCL CALL [POS X Y Z F] [M]. Cycles manual pp. 50-51: POS moves to the start
+  // position with positioning logic and R0, its feed applies only to that move,
+  // and its tool-axis coordinate shifts the cycle like a datum. The cycle thus
+  // sees the surface Q203 + Z, and the start position is never below its set-up
+  // clearance (Z+0 with Q203=+10 would otherwise rapid into the workpiece).
+  function callCycleBlock(text,srcLine){
+    flushPending();
+    var codes=embeddedMCodes(text), core=positioningTextBeforeM(text), isPos=/^CYCL CALL POS\b/.test(core);
+    if(/^CYCL CALL PAT\b/.test(core)) return false; // unsupported, reported by the validator
+    if(isPos) blockIndex++;
+    applyKnownMStart(codes);
+    if(activeCycle&&!isPos) executeCycle(activeCycle,srcLine,rcState);
+    else if(activeCycle&&rcState!=='RL'&&rcState!=='RR'){
+      var iz=core.match(/\sIZ([+-]?\d+\.?\d*)/), z=core.match(/\sZ([+-]?\d+\.?\d*)/);
+      var end=cartesianArcEnd(core,pos), shift=iz?pos.z+parseFloat(iz[1]):(z?parseFloat(z[1]):0);
+      var cycle={}, key;
+      for(key in activeCycle) if(Object.prototype.hasOwnProperty.call(activeCycle,key)) cycle[key]=activeCycle[key];
+      cycle.Q203=cycleQ(activeCycle,203,0)+shift;
+      var safeZ=cycle.Q203+cycleQ(cycle,200,2), startZ=Math.max(shift,safeZ);
+      var previousFeed=feed, previousDefinedFeed=lastDefinedFeed, state=beginPositioningFeed(core);
+      // At or below the surface the tool first retracts to the clearance height.
+      if(pos.z<=cycle.Q203+1e-9)
+        pushSeg({x:pos.x,y:pos.y,z:Math.max(safeZ,cycle.Q203+cycleQ(cycle,204,50))},state.rapid,srcLine,rcState);
+      pushSeg({x:end.x,y:end.y,z:pos.z},state.rapid,srcLine,rcState);
+      pushSeg({x:pos.x,y:pos.y,z:startZ},state.rapid,srcLine,rcState);
+      feed=previousFeed; lastDefinedFeed=previousDefinedFeed;
+      executeCycle(cycle,srcLine,rcState);
+    }
+    applyKnownMEnd(codes);
+    return finishMControlBlock(codes,srcLine);
+  }
+
   for(var i=0;i<expandedProg.length;i++){
     var raw = expandedProg[i].text.trim();
     var srcLineI = expandedProg[i].srcLine;
@@ -2241,7 +3243,9 @@ function parseProgramBounded(code){
       .replace(/(\d),(?=\d)/g,'$1.') // Heidenhain decimal comma -> dot (Q1+0,5774, X+10,5); MUST happen before any regex/eval below
       .trim();
     line = normalizeNcBlockWhitespace(line);
-    if(/^(L|C|CR|CT|LP|CP|APPR|DEP|RND|CHF)\b/.test(line)) line = normalizePositioningFeedText(line);
+    if(/^(L|C|CR|CT|LP|CP|APPR|DEP|RND|CHF|CYCL CALL)\b/.test(line)) line = normalizePositioningFeedText(line);
+    if(expandedProg[i].cycleBreak){ inCycleParamBlock = false; transformDef = null; } // an LBL, CALL LBL or FN jump stood here
+    if(pendingPattern&&(expandedProg[i].cycleBreak||!CYCLE_Q_ROW.test(line))) runPattern();
     if(!line || line.charAt(0)===';'){
       inCycleParamBlock = false;
       continue;
@@ -2264,9 +3268,21 @@ function parseProgramBounded(code){
     // own Q-assignment goes; inCycleParamBlock is then updated for the
     // NEXT line.
     var _wasInCycleParamBlock = inCycleParamBlock;
-    var _isQParamLine = /^Q\d+\s*(?:=|\s+(?:AUTO|FAUTO|FMAX))/i.test(line);
-    if(/^CYCL\s+DEF\s+(200|201|208|209)\b/.test(line)) inCycleParamBlock = true;
+    var _isQParamLine = CYCLE_Q_ROW.test(line);
+    if(CYCLE_WITH_Q_ROWS.test(line)) inCycleParamBlock = true;
     else if(!(inCycleParamBlock && _isQParamLine)) inCycleParamBlock = false;
+    if(/^CYCL DEF\b/.test(line)) defActiveParams = null;
+    var _paramCycle = _wasInCycleParamBlock ? (defActiveParams||activeCycle) : null;
+
+    var _transformRow = readTransformRow(line,transformDef,transform);
+    transformDef = _transformRow ? _transformRow.open : null;
+    if(_transformRow){
+      flushPending();
+      // Cycle 10 cancels an active radius compensation (cycles manual p. 246).
+      if(_transformRow.cycle===10&&(rcState==='RL'||rcState==='RR')) rcState='R0';
+      if(_transformRow.next) changeTransform(_transformRow.next);
+      continue;
+    }
 
     if(line.indexOf('BLK FORM')===0){ continue; }
 
@@ -2281,16 +3297,16 @@ function parseProgramBounded(code){
         if(!qCheck.ok){
           pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:qCheck.msg});
           qVars[_qNum]=NaN;
-          if(activeCycle && _wasInCycleParamBlock) activeCycle['Q'+_qNum]=NaN;
+          if(_paramCycle) _paramCycle['Q'+_qNum]=NaN;
           continue;
         }
       }
-      if(activeCycle && _wasInCycleParamBlock){
+      if(_paramCycle){
         // Inside cycle def — update cycle parameter (evalQExpr supports expressions like Q10+5)
         var _qKeyword=_qExpr.toUpperCase();
         var _qVal;
         if(_qKeyword==='AUTO'||_qKeyword==='FAUTO'){
-          if(cycleAutoFeedParameter(activeCycle.type,'Q'+_qNum)) _qVal='FAUTO';
+          if(cycleAutoFeedParameter(_paramCycle.type,'Q'+_qNum)) _qVal='FAUTO';
           else {
             _qVal=NaN;
             pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:'Q'+_qNum+': AUTO is not supported for this cycle parameter'});
@@ -2298,7 +3314,7 @@ function parseProgramBounded(code){
         } else {
           _qVal=_qKeyword==='FMAX'?9999:evalQExpr(_qExpr,qVars);
         }
-        activeCycle['Q'+_qNum] = _qVal;
+        _paramCycle['Q'+_qNum] = _qVal;
         // Basic sanity: Q200 must be >0, Q201 must be <=0
         if(_qNum===200 && typeof _qVal==='number' && _qVal<=0) console.warn('Q200 safety clearance should be positive, got '+_qVal);
         // A2: never silently negate a positive Q201. A positive depth is a
@@ -2312,18 +3328,26 @@ function parseProgramBounded(code){
       continue;
     }
     else if(/^\s*Q\d+/.test(line)){
-      if(activeCycle && _wasInCycleParamBlock){
+      if(_paramCycle){
         var qpm=line.match(/Q(\d+)\s*=?\s*([+-]?[\d.]+|AUTO|FAUTO|FMAX)/i);
         if(qpm){
           var _qpmName='Q'+qpm[1], _qpmKeyword=qpm[2].toUpperCase();
           if(_qpmKeyword==='AUTO'||_qpmKeyword==='FAUTO'){
-            if(cycleAutoFeedParameter(activeCycle.type,_qpmName)) activeCycle[_qpmName]='FAUTO';
+            if(cycleAutoFeedParameter(_paramCycle.type,_qpmName)) _paramCycle[_qpmName]='FAUTO';
             else pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:_qpmName+': AUTO is not supported for this cycle parameter'});
           } else {
-            activeCycle[_qpmName]=_qpmKeyword==='FMAX'?9999:pFloat(qpm[2]);
+            _paramCycle[_qpmName]=_qpmKeyword==='FMAX'?9999:pFloat(qpm[2]);
           }
         }
       }
+    }
+    else if(/^CYCL DEF 247\b/.test(line)){
+      // Activating a preset resets datum shift, mirroring and rotation (cycles
+      // manual p. 255). There is no preset table: the preset is the X0 Y0 Z0 of
+      // the BLK FORM, whatever its number.
+      flushPending();
+      defActiveParams={type:247};
+      changeTransform(NO_TRANSFORM);
     }
     else if(line.indexOf('CYCL DEF 200')===0){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
@@ -2366,8 +3390,16 @@ function parseProgramBounded(code){
       activeCycle={type:208, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-10), Q206:+(qm[206]!==undefined?qm[206]:150), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50), Q334:+(qm[334]!==undefined?qm[334]:0), Q335:+(qm[335]!==undefined?qm[335]:10), Q342:+(qm[342]!==undefined?qm[342]:0), Q351:+(qm[351]!==undefined?qm[351]:1), Q370:+(qm[370]!==undefined?qm[370]:0)};
       _metaCycleType = 208;
     }
+    else if(/^CYCL DEF (?:220|221|251|252|253)\b/.test(line)){
+      flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
+      var _newCycle={type:parseInt(line.slice(9),10), line:srcLineI, originLine:_metaOriginLine};
+      (line.match(/Q\d+\s*=\s*[+-]?\d+\.?\d*/g)||[]).forEach(function(q){ var m=q.match(/^Q0*(\d+)\s*=\s*(.+)/); _newCycle['Q'+m[1]]=pFloat(m[2]); });
+      // A pattern is no new machining cycle: the active one and M89 stay.
+      if(_newCycle.type<250) defActiveParams=pendingPattern=_newCycle;
+      else { modalCycleCall=false; activeCycle=_newCycle; _metaCycleType=_newCycle.type; }
+    }
     else if(/^CYCL\s+DEF\s+\d+/.test(line)){
-      // Unsupported cycle number (e.g. 7 datum shift, 203, 220 patterns...):
+      // Unsupported cycle number (e.g. 203, 254...):
       // real behavior would differ — do NOT keep the previous cycle armed,
       // otherwise a later M99/CYCL CALL would silently run the WRONG cycle.
       flushPending();
@@ -2375,13 +3407,11 @@ function parseProgramBounded(code){
       activeCycle = null;
       _metaCycleType = 0;
       var _unsup = line.match(/^CYCL\s+DEF\s+(\d+)/);
-      pushParseProblem(parseProblems, {line:srcLineI, sev:'warn', msg:'CYCL DEF '+_unsup[1]+' is not supported by the simulator — cycle ignored (supported: 200, 201, 208, 209)'});
+      pushParseProblem(parseProblems, {line:srcLineI, sev:'warn', msg:'CYCL DEF '+_unsup[1]+' is not supported by the simulator — cycle ignored (supported: '+SUPPORTED_CYCLES+')'});
       console.warn('CYCL DEF '+_unsup[1]+' not supported — ignored');
     }
     else if(line.indexOf('CYCL CALL')===0){
-      // standalone CYCL CALL — flush L moves first so pos is at correct XY
-      flushPending();
-      if(activeCycle) executeCycle(activeCycle, srcLineI, rcState);
+      if(callCycleBlock(line,srcLineI)) break;
     }
     // M99 on L line is handled inside flushPending after the move
     else if(line.indexOf('TOOL DEF')===0){
@@ -2492,6 +3522,8 @@ function parseProgramBounded(code){
       var _apGeom=lineGeom(pos,_apTarget,srcLineI,'APPR');
       pushSpecialSegment(_apTarget,_apFeedState.rapid,srcLineI,rcState,
         _apSide==='RL'||_apSide==='RR',_apGeom,{apprSpec:_apSpec});
+      // M89 acts after every positioning block; with RL/RR it is an error.
+      if(_apSide==='R0'&&cycleCallForMCodes([])&&activeCycle) executeCycle(activeCycle,srcLineI,'R0');
       endPositioningFeed(_apFeedState);
     }
     else if(/^DEP\s+/.test(line)){
@@ -2506,7 +3538,7 @@ function parseProgramBounded(code){
       var _depForm=_depVariant.replace(/^P/,'');
       var _depSide=rcState;
       var _depLastSeg=lastContourSegment();
-      var _depTangent=exactEndTangent(_depLastSeg);
+      var _depTangent=programmedEndTangent(_depLastSeg);
       var _depLenM=_depCore.match(/(?:^|\s)LEN\+?(\d+\.?\d*)/);
       var _depCcaM=_depCore.match(/(?:^|\s)CCA\+?(\d+\.?\d*)/);
       var _depRadM=_depCore.match(/(?:^|\s)R([+-]?)(\d+\.?\d*)/);
@@ -2563,19 +3595,17 @@ function parseProgramBounded(code){
       if(ccx!==null && ccy!==null){ curCC={x:ccx,y:ccy}; _metaCC=curCC; }
     }
     else if(/^C(\s|$)/.test(line)){
-      flushPending();
+      flushBeforeArc();
       blockIndex++;
       var _mCodesC=embeddedMCodes(line);
       applyKnownMStart(_mCodesC);
       var _callCycleC=cycleCallForMCodes(_mCodesC);
       var _cCore=positioningTextBeforeM(line);
       var _cFeedState=beginPositioningFeed(_cCore);
-      var ex=_cCore.match(/X([+-]?\d+\.?\d*)/), ey=_cCore.match(/Y([+-]?\d+\.?\d*)/);
-      var endX = ex ? parseFloat(ex[1]) : pos.x;
-      var endY = ey ? parseFloat(ey[1]) : pos.y;
+      var cTo=cartesianArcEnd(_cCore,pos), endX=cTo.x, endY=cTo.y;
       var dr = _cCore.indexOf('DR-')>=0 ? -1 : 1;
       if(/\bRL\b/.test(_cCore)) rcState='RL'; else if(/\bRR\b/.test(_cCore)) rcState='RR'; else if(/(?:^|\s)R0(?=\s|$)/.test(_cCore)) rcState='R0'; // token match — 'R0.5' (CR radius) must NOT cancel compensation
-      var _cArcMade=false;
+      var _cGeom=null;
       if(ccx!==null && ccy!==null){
         var R = Math.sqrt((pos.x-ccx)*(pos.x-ccx)+(pos.y-ccy)*(pos.y-ccy));
         var _cEndRadius=Math.sqrt((endX-ccx)*(endX-ccx)+(endY-ccy)*(endY-ccy));
@@ -2590,11 +3620,12 @@ function parseProgramBounded(code){
         var a1 = Math.atan2(endY-ccy, endX-ccx);
         var sweep;
         sweep=directedArcSweep(a0,a1,dr);
-        var cTo={x:endX,y:endY,z:cFrom.z};
-        pushContourArc(arcGeom(cFrom,cTo,ccx,ccy,R,a0,sweep,srcLineI,'C'),_cFeedState.rapid,srcLineI,rcState,Math.PI/32);
-        _cArcMade=true;
+        _cGeom=arcGeom(cFrom,cTo,ccx,ccy,R,a0,sweep,srcLineI,'C');
       } else pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:'Circle center undefined \u2014 C block rejected'});
-      if(_cArcMade&&_callCycleC&&activeCycle) executeCycle(activeCycle,srcLineI,rcState);
+      if(_cGeom){
+        if(finishArcBlock(i,_cGeom,_cGeom.to,'C',_mCodesC,_callCycleC,_cFeedState,srcLineI)) break;
+        continue;
+      }
       applyKnownMEnd(_mCodesC);
       endPositioningFeed(_cFeedState);
       if(finishMControlBlock(_mCodesC,srcLineI)) break;
@@ -2642,11 +3673,11 @@ function parseProgramBounded(code){
     }
     else if(line.indexOf('CP')===0){
       // CP PA+180 or CP IPA+360 IZ+5 — polar arc / helix
-      flushPending();
+      flushBeforeArc();
       blockIndex++;
       var _cpCore=positioningTextBeforeM(line), _mCodesCP=embeddedMCodes(line);
       applyKnownMStart(_mCodesCP);
-      var _callCycleCP=cycleCallForMCodes(_mCodesCP), _cpArcMade=false;
+      var _callCycleCP=cycleCallForMCodes(_mCodesCP), _cpGeom=null;
       var _cpFeedState=beginPositioningFeed(_cpCore);
       var pa2=_cpCore.match(/(?:^|\s)PA([+-]?\d+\.?\d*)/);
       var ipa2=_cpCore.match(/(?:^|\s)IPA([+-]?\d+\.?\d*)/);
@@ -2681,28 +3712,28 @@ function parseProgramBounded(code){
         }
         var cpEndZ=cpiz?cpFrom.z+parseFloat(cpiz[1]):(cpz?parseFloat(cpz[1]):cpFrom.z);
         var cpTo={x:ccx+Rcp*Math.cos(a1cp),y:ccy+Rcp*Math.sin(a1cp),z:cpEndZ};
-        pushContourArc(arcGeom(cpFrom,cpTo,ccx,ccy,Rcp,a0cp,sw,srcLineI,'CP'),_cpFeedState.rapid,srcLineI,rcState,Math.PI/32);
-        _cpArcMade=true;
+        _cpGeom=arcGeom(cpFrom,cpTo,ccx,ccy,Rcp,a0cp,sw,srcLineI,'CP');
       }
-      if(_cpArcMade&&_callCycleCP&&activeCycle) executeCycle(activeCycle,srcLineI,rcState);
+      if(_cpGeom){
+        if(finishArcBlock(i,_cpGeom,_cpGeom.to,'CP',_mCodesCP,_callCycleCP,_cpFeedState,srcLineI)) break;
+        continue;
+      }
       applyKnownMEnd(_mCodesCP);
       endPositioningFeed(_cpFeedState);
       if(finishMControlBlock(_mCodesCP,srcLineI)) break;
     }
     else if(/^CR(\s|$)/.test(line)){
       // CR — arc defined by radius and direction
-      flushPending();
+      flushBeforeArc();
       blockIndex++;
       var _crCore=positioningTextBeforeM(line), _mCodesCR=embeddedMCodes(line);
       applyKnownMStart(_mCodesCR);
-      var _callCycleCR=cycleCallForMCodes(_mCodesCR), _crArcMade=false;
+      var _callCycleCR=cycleCallForMCodes(_mCodesCR), _crGeom=null;
       var _crFeedState=beginPositioningFeed(_crCore);
-      var ex=_crCore.match(/X([+-]?\d+\.?\d*)/), ey=_crCore.match(/Y([+-]?\d+\.?\d*)/);
+      var crTo=cartesianArcEnd(_crCore,pos), endX=crTo.x, endY=crTo.y;
       // Heidenhain CR: the SIGN of R selects the arc — R+ = arc <= 180deg,
       // R- = arc > 180deg; DR+/- selects the rotation direction.
       var rm=_crCore.match(/(?:^|\s)R([+\-]?)(\d+\.?\d*)/);
-      var endX = ex ? parseFloat(ex[1]) : pos.x;
-      var endY = ey ? parseFloat(ey[1]) : pos.y;
       var dr = _crCore.indexOf('DR-')>=0 ? -1 : 1;
       if(/\bRL\b/.test(_crCore)) rcState='RL'; else if(/\bRR\b/.test(_crCore)) rcState='RR'; else if(/(?:^|\s)R0(?=\s|$)/.test(_crCore)) rcState='R0'; // token match — 'R0.5' (CR radius) must NOT cancel compensation
       if(rm){
@@ -2725,12 +3756,13 @@ function parseProgramBounded(code){
           var a1 = Math.atan2(endY-cy2, endX-cx2);
           var sweep;
           sweep=directedArcSweep(a0,a1,dr);
-          var crTo={x:endX,y:endY,z:crFrom.z};
-          pushContourArc(arcGeom(crFrom,crTo,cx2,cy2,R,a0,sweep,srcLineI,'CR'),_crFeedState.rapid,srcLineI,rcState,Math.PI/32);
-          _crArcMade=true;
+          _crGeom=arcGeom(crFrom,crTo,cx2,cy2,R,a0,sweep,srcLineI,'CR');
         } else pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:'CR geometry is impossible \u2014 arc rejected'});
       } else pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:'CR radius R is missing \u2014 arc rejected'});
-      if(_crArcMade&&_callCycleCR&&activeCycle) executeCycle(activeCycle,srcLineI,rcState);
+      if(_crGeom){
+        if(finishArcBlock(i,_crGeom,_crGeom.to,'CR',_mCodesCR,_callCycleCR,_crFeedState,srcLineI)) break;
+        continue;
+      }
       applyKnownMEnd(_mCodesCR);
       endPositioningFeed(_crFeedState);
       if(finishMControlBlock(_mCodesCR,srcLineI)) break;
@@ -2741,18 +3773,14 @@ function parseProgramBounded(code){
       blockIndex++;
       var _ctCore=positioningTextBeforeM(line), _mCodesCT=embeddedMCodes(line);
       applyKnownMStart(_mCodesCT);
-      var _callCycleCT=cycleCallForMCodes(_mCodesCT), _ctArcMade=false;
+      var _callCycleCT=cycleCallForMCodes(_mCodesCT), _ctGeom=null;
       var _ctFeedState=beginPositioningFeed(_ctCore);
-      var ex=_ctCore.match(/X([+-]?\d+\.?\d*)/), ey=_ctCore.match(/Y([+-]?\d+\.?\d*)/);
-      var endX = ex ? parseFloat(ex[1]) : pos.x;
-      var endY = ey ? parseFloat(ey[1]) : pos.y;
-      var _ctLinZ=_ctCore.match(/(?:^|\s)LIN_Z([+-]?\d+\.?\d*)/);
-      var _ctEndZ=_ctLinZ?parseFloat(_ctLinZ[1]):pos.z;
+      var ctTo=cartesianArcEnd(_ctCore,pos), endX=ctTo.x, endY=ctTo.y;
       if(/\bRL\b/.test(_ctCore)) rcState='RL'; else if(/\bRR\b/.test(_ctCore)) rcState='RR'; else if(/(?:^|\s)R0(?=\s|$)/.test(_ctCore)) rcState='R0'; // token match — 'R0.5' (CR radius) must NOT cancel compensation
       // compute tangent from the last segment that actually moved in XY —
       // a preceding Z-only plunge or retract must not reset the tangent
       var _ctPrevious=lastContourSegment();
-      var _ctTangent=exactEndTangent(_ctPrevious);
+      var _ctTangent=programmedEndTangent(_ctPrevious);
       if(!_ctTangent){
         pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:'CT requires a preceding XY contour move to define the tangent \u2014 arc rejected'});
         endPositioningFeed(_ctFeedState);
@@ -2773,17 +3801,10 @@ function parseProgramBounded(code){
         var dr2=denom>0?1:-1;
         var sweep;
         sweep=directedArcSweep(a0,a1,dr2);
-        var ctTo={x:endX,y:endY,z:_ctEndZ};
-        pushContourArc(arcGeom(ctFrom,ctTo,cx2,cy2,R,a0,sweep,srcLineI,'CT'),_ctFeedState.rapid,srcLineI,rcState,Math.PI/32);
-        _ctArcMade=true;
-      } else {
-        pushContourLine({x:endX,y:endY,z:_ctEndZ},_ctFeedState.rapid,srcLineI,rcState,false,'CT-L');
-        _ctArcMade=true;
+        _ctGeom=arcGeom(ctFrom,ctTo,cx2,cy2,R,a0,sweep,srcLineI,'CT');
       }
-      if(_ctArcMade&&_callCycleCT&&activeCycle) executeCycle(activeCycle,srcLineI,rcState);
-      applyKnownMEnd(_mCodesCT);
-      endPositioningFeed(_ctFeedState);
-      if(finishMControlBlock(_mCodesCT,srcLineI)) break;
+      // Without a geometry the end point lies on the tangent: a straight line.
+      if(finishArcBlock(i,_ctGeom,ctTo,_ctGeom?'CT':'CT-L',_mCodesCT,_callCycleCT,_ctFeedState,srcLineI)) break;
     }
     else if(line.indexOf('L ')===0 || line==='L'){
       blockIndex++;
@@ -2837,6 +3858,7 @@ function parseProgramBounded(code){
     }
   }
 
+  if(pendingPattern) runPattern(); // the program ended with the pattern
   // flush remaining pendingMoves
   flushPending();
 
@@ -2953,6 +3975,55 @@ function _rcSupportIntersections(a,b){
   out.push({x:px-uy*h,y:py+ux*h,z:a.z1});
   if(h>1e-10) out.push({x:px+uy*h,y:py-ux*h,z:a.z1});
   return out;
+}
+// Rounding arc of radius r between contour primitive a and the next one b.
+// Its center lies on both elements offset by r toward the inside of the corner;
+// the contact points follow from the center. Headings are added up instead of
+// reduced to 0..2*PI, which excludes a circle that touches the elements only
+// after a loop. Returns null when it does not fit, {tangential:true} when there
+// is no corner, else the arc and the signed sweeps it cuts off the two arcs.
+function _rndFit(a,b,r){
+  var t1=_rcTangent(a,true), t2=_rcTangent(b,false), turn=Math.atan2(_rcCross(t1,t2),_rcDot(t1,t2));
+  if(Math.hypot(t1.x,t1.y)<1e-9||Math.hypot(t2.x,t2.y)<1e-9||Math.abs(turn)<2e-4) return {tangential:true};
+  if(!(r>0)) return null;
+  // In a cusp (reversal) the curvature decides on which side the arc fits.
+  var sides=Math.abs(turn)>Math.PI-1e-9?[1,-1]:[turn>0?1:-1], best=null;
+  function offset(p,side){
+    if(p.type==='line'){
+      var t=_rcTangent(p,false);
+      return {type:'line',start:{x:p.start.x-t.y*side*r,y:p.start.y+t.x*side*r,z:0},end:{x:p.end.x-t.y*side*r,y:p.end.y+t.x*side*r,z:0}};
+    }
+    var radius=p.r-side*(p.sweep>=0?1:-1)*r;
+    return Math.abs(radius)<1e-9?null:{type:'arc',cx:p.cx,cy:p.cy,r:Math.abs(radius),signed:radius,z0:0,z1:0};
+  }
+  // Contact point on p, the length cut off at the corner end and, for an arc,
+  // the angle of that piece. null = outside the element or nothing is left.
+  function contact(p,off,c,atEnd){
+    if(p.type==='line'){
+      var t=_rcTangent(p,false), corner=atEnd?p.end:p.start, back=atEnd?-1:1;
+      var cut=((c.x-corner.x)*t.x+(c.y-corner.y)*t.y)*back;
+      if(cut<=0||cut>=Math.hypot(p.end.x-p.start.x,p.end.y-p.start.y)-1e-6) return null;
+      return {x:corner.x+t.x*cut*back,y:corner.y+t.y*cut*back,cut:cut,angle:0,heading:Math.atan2(t.y,t.x)};
+    }
+    var dir=p.sweep>=0?1:-1, at=Math.atan2((c.y-p.cy)/off.signed,(c.x-p.cx)/off.signed);
+    var angle=atEnd?_rcDirectedAngle(at,p.a0+p.sweep,dir):_rcDirectedAngle(p.a0,at,dir);
+    if(Math.abs(angle)*p.r>=Math.abs(p.sweep)*p.r-1e-6) return null;
+    return {x:p.cx+p.r*Math.cos(at),y:p.cy+p.r*Math.sin(at),cut:Math.abs(angle)*p.r,angle:angle,heading:at+dir*Math.PI/2};
+  }
+  for(var si=0;si<sides.length;si++){
+    var side=sides[si], oa=offset(a,side), ob=offset(b,side);
+    if(!oa||!ob) continue;
+    var centers=_rcSupportIntersections(oa,ob);
+    for(var ci=0;ci<centers.length;ci++){
+      var c=centers[ci], from=contact(a,oa,c,true), to=contact(b,ob,c,false);
+      if(!from||!to) continue;
+      var sweep=side*Math.abs(turn)+from.angle+to.angle, cut=from.cut+to.cut;
+      if(sweep*side<=1e-9||sweep*side>=2*Math.PI||(best&&best.cut<=cut)) continue;
+      best={cx:c.x,cy:c.y,a0:from.heading-side*Math.PI/2,sweep:sweep,cut:cut,
+        start:{x:from.x,y:from.y},end:{x:to.x,y:to.y},trimBefore:from.angle,trimAfter:to.angle};
+    }
+  }
+  return best;
 }
 function _rcFiniteIntersections(a,b){
   var c=_rcSupportIntersections(a,b),out=[];
@@ -3805,6 +4876,7 @@ function rebuildRunSegments(sub, a, b, out, outSeg){
       cc:meta.cc||null, cycleType:meta.cycleType||0, qSnapId:meta.qSnapId||0,
       originLine:meta.originLine!==undefined?meta.originLine:meta.srcLine
     });
+    if(meta.trans) newSegs[newSegs.length-1].trans=meta.trans;
   }
   // Splice newSegs into sub in place of [a..b]
   var args=[a, (b-a+1)].concat(newSegs);

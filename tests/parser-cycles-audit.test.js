@@ -468,7 +468,7 @@ mustError('Q1 = Q99+1\nL X+Q1', /Q99 has no value assigned/, 'validator rejects 
 }
 mustError('CYCL DEF 200\nQ200=Q99\nCYCL CALL', /Q99 has no value assigned/, 'validator checks Q expressions inside cycle definitions');
 mustError('CYCL DEF 200\nQ206=FMAX\nCYCL CALL', /FMAX is not supported as a cycle Q value/, 'validator rejects unsupported cycle FMAX');
-mustError('CYCL DEF 7\nCYCL CALL', /CYCL DEF 7 is not supported/, 'validator rejects unsupported cycles');
+mustError('CYCL DEF 203\nCYCL CALL', /CYCL DEF 203 is not supported/, 'validator rejects unsupported cycles');
 mustError('BLK FORM ROTATION X+0 Y+0 Z+0', /BLK FORM variant is not supported/, 'validator rejects ignored BLK FORM variants');
 {
   const inch='BEGIN PGM INCHTEST INCH\nEND PGM INCHTEST INCH';

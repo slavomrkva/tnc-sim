@@ -37,8 +37,12 @@ function selectCycle(num){
   closeCyclePicker();
   var cyc=CYCLES.find(function(c){return c.num===num;});
   if(!cyc) return;
-  // build multiline CYCL DEF with comments
-  var lines=['CYCL DEF '+num+' ;'+cyc.name];
+  // build multiline CYCL DEF with comments; Cycles 7, 8 and 10 have numbered
+  // sub-blocks instead of Q parameters
+  var lines=cyc.subBlocks?['CYCL DEF '+num+'.0 '+cyc.name.toUpperCase()]:['CYCL DEF '+num+' ;'+cyc.name];
+  (cyc.subBlocks||[]).forEach(function(text,i){
+    lines.push('CYCL DEF '+num+'.'+(i+1)+' '+text);
+  });
   cyc.params.forEach(function(p){
     lines.push('  '+p.q+'='+p.def+' ;'+p.name+(p.unit?' ['+p.unit+']':''));
   });

@@ -10,6 +10,28 @@ in `NOTES.md`; this file is the short, human-readable history.
 
 ---
 
+## v1.016 — pocket and pattern cycles, transformations, step back
+- New cycles: rectangular pocket (251), circular pocket (252), slot (253) and
+  point patterns on a circle (220) or in rows (221). They are in the cycle
+  list with help in English and German.
+- Coordinate transformations: datum shift (`CYCL DEF 7`), mirroring (8),
+  rotation (10) and preset (247). They also apply to cycles and to RL/RR.
+- `RND` now works next to arcs, `C`, `CR` and `CT` accept incremental `IX`/`IY`
+  and a helix with `LIN_Z`. `CYCL CALL POS`, `M89` and the jumps `FN 9` to
+  `FN 12` work too.
+- You can step back, drag the timeline to any block, set breakpoints by
+  clicking the line number, and run to the cursor. The live panel also shows
+  cutting speed, feed per tooth, radius compensation and Q parameters.
+- The XY toolpath can be zoomed and moved, has a grid, shows the programmed
+  contour beside the tool path, and is linked with the editor.
+- The 3D view can be cut open along X, Y or Z, has fixed views from top, front
+  and right, and Measure finds the diameter of a circle from three points.
+- The simulator now warns when the shank or the holder touches the part and
+  when a tool that cannot cut at its center plunges straight down.
+- Some blocks that a TNC 640 rejects are now errors here too: `CHF` next to an
+  arc, `RND` directly before `CT`, `Z` instead of `LIN_Z` in an arc block, and
+  `M99` or `M89` while RL or RR is active.
+
 ## v1.015 — clearer edges in the 3D view, editor fixes
 - New option Settings → 3D edges: smooth dark lines along the outline, sharp
   edges and hole rims of the machined part make it stand out clearly,

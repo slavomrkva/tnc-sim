@@ -11,7 +11,16 @@
     200: 'Bohren',
     201: 'Reiben',
     209: 'Gewindebohren mit Spanbruch',
-    208: 'Bohrfräsen'
+    208: 'Bohrfräsen',
+    251: 'Rechtecktasche',
+    252: 'Kreistasche',
+    253: 'Nutenfräsen',
+    220: 'Muster Kreis',
+    221: 'Muster Linien',
+    7:   'Nullpunkt',
+    8:   'Spiegelung',
+    10:  'Drehung',
+    247: 'Bezugspunkt setzen'
   };
 
   var PARAM_NAMES_DE = {
@@ -36,7 +45,40 @@
     'Nominal diameter':      'SOLL-Durchmesser',
     'Pre-drilled dia.':      'Vorbohrdurchmesser',
     'Milling mode':          'Frässtrategie',
-    'Path overlap factor':   'Bahnüberlappungsfaktor'
+    'Path overlap factor':   'Bahnüberlappungsfaktor',
+    'Preset number':         'Bezugspunkt-Nummer',
+    'Machining operation':   'Bearbeitungs-Umfang',
+    'First side length':     '1. Seiten-Länge',
+    'Second side length':    '2. Seiten-Länge',
+    'Corner radius':         'Eckenradius',
+    'Circle diameter':       'Kreisdurchmesser',
+    'Slot length':           'Nutlänge',
+    'Slot width':            'Nutbreite',
+    'Allowance for side':    'Aufmaß Seite',
+    'Allowance for floor':   'Aufmaß Tiefe',
+    'Angle of rotation':     'Drehlage',
+    'Pocket position':       'Taschenlage',
+    'Slot position':         'Nutlage',
+    'Feed rate — milling':   'Vorschub Fräsen',
+    'Feed rate — finishing': 'Vorschub Schlichten',
+    'Feed rate reference':   'Bezug Vorschub',
+    'Infeed for finishing':  'Zustellung Schlichten',
+    'Plunging strategy':     'Eintauchen',
+    'Center in 1st axis':    'Mitte 1. Achse',
+    'Center in 2nd axis':    'Mitte 2. Achse',
+    'Pitch circle diameter': 'Teilkreis-Durchmesser',
+    'Starting angle':        'Startwinkel',
+    'Stopping angle':        'Endwinkel',
+    'Stepping angle':        'Winkelschritt',
+    'Number of repetitions': 'Anzahl Bearbeitungen',
+    'Move to clearance':     'Fahren auf sichere Höhe',
+    'Type of traverse':      'Verfahrart',
+    'Starting point in 1st axis': 'Startpunkt 1. Achse',
+    'Starting point in 2nd axis': 'Startpunkt 2. Achse',
+    'Spacing in 1st axis':   'Abstand 1. Achse',
+    'Spacing in 2nd axis':   'Abstand 2. Achse',
+    'Number of columns':     'Anzahl Spalten',
+    'Number of lines':       'Anzahl Zeilen'
   };
 
   CYCLES.forEach(function (cyc) {

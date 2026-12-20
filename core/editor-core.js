@@ -117,11 +117,10 @@ function getBreakpoints(){
   return Array.from(_breakpoints).sort(function(a, b){ return a - b; });
 }
 
-function _shiftBreakpointsAfterEdit(pivotBlockNo, delta, removedBlockNo){
+function _shiftBreakpointsAfterEdit(pivotBlockNo, delta){
   if(_breakpoints.size === 0) return;
   var next = new Set();
   _breakpoints.forEach(function(bn){
-    if(removedBlockNo !== undefined && bn === removedBlockNo) return;
     if(bn >= pivotBlockNo){
       var shifted = bn + delta;
       if(shifted >= 0) next.add(shifted);
@@ -314,10 +313,15 @@ function _liveEditClear(){
   if(_liveEditLine !== -1){ _liveEditLine = -1; renderProblems(); }
 }
 
+// One entry per text row plus the logical blocks, which the editor inserts after
+// and deletes as a unit. blockNo is the NC block number. Cycles such as
+// CYCL DEF 7.0, 7.1, 7.2 are one logical block, but each of their rows is an NC
+// block with its own number (kind 'subblock'); blockCount counts the numbers.
 function analyzeProgramRows(lines){
-  var rows=[], blocks=[];
+  var rows=[], blocks=[], blockCount=0;
   var prevEndsWithTilde=false;
   var qLineRe=/^Q\d+\s*(?:=|\s+(?:FAUTO|FMAX))/i;
+  var subBlockRe=/^CYCL\s+DEF\s+(\d+)\.(\d+)(?=\s|;|$)/i;
 
   for(var i=0;i<lines.length;i++){
     if(i===lines.length-1 && lines[i]===''){
@@ -327,12 +331,17 @@ function analyzeProgramRows(lines){
 
     var trimmed=lines[i].replace(/^\s+/,'');
     var previous=blocks.length ? blocks[blocks.length-1] : null;
-    var continuesCycle=!!(previous && previous.type==='cycle' && qLineRe.test(trimmed));
+    var sub=trimmed.match(subBlockRe), open=previous && previous.subCycle;
+    var continuesCycle=!!(previous && previous.type==='cycle' && !open && qLineRe.test(trimmed));
     var isContinuation=!!previous && (prevEndsWithTilde || continuesCycle);
 
-    if(isContinuation){
+    if(!isContinuation && sub && open && open.cycle===sub[1] && +sub[2]>open.last){
+      open.last=+sub[2];
+      previous.end=i; previous.count++;
+      rows.push({kind:'subblock',blockIndex:blocks.length-1,blockNo:blockCount++,anchor:previous.anchor,end:i,type:previous.type});
+    } else if(isContinuation){
       previous.end=i;
-      rows.push({kind:'continuation',blockIndex:blocks.length-1,blockNo:previous.blockNo,anchor:previous.anchor,end:i,type:previous.type});
+      rows.push({kind:'continuation',blockIndex:blocks.length-1,blockNo:previous.blockNo+previous.count-1,anchor:previous.anchor,end:i,type:previous.type});
     } else {
       var upper=trimmed.toUpperCase();
       var type=/^BEGIN PGM\b/.test(upper)?'begin':
@@ -340,7 +349,8 @@ function analyzeProgramRows(lines){
         (/^CYCL\s+DEF\b/.test(upper)?'cycle':
         (trimmed===''?'placeholder':
         (/^;/.test(trimmed)?'comment':'block'))));
-      var block={blockNo:blocks.length,anchor:i,end:i,type:type};
+      var block={blockNo:blockCount++,count:1,anchor:i,end:i,type:type,
+        subCycle:sub?{cycle:sub[1],last:+sub[2]}:null};
       blocks.push(block);
       rows.push({kind:type==='placeholder'?'placeholder':'anchor',blockIndex:blocks.length-1,blockNo:block.blockNo,anchor:i,end:i,type:type});
     }
@@ -350,7 +360,7 @@ function analyzeProgramRows(lines){
   for(var r=0;r<rows.length;r++){
     if(rows[r].blockIndex!==null) rows[r].end=blocks[rows[r].blockIndex].end;
   }
-  return {rows:rows,blocks:blocks};
+  return {rows:rows,blocks:blocks,blockCount:blockCount};
 }
 
 function computeBlockNumbers(lines){
@@ -474,7 +484,7 @@ function insertProgramBlock(text,position,selectionEnd,options){
     codeEl.value=plan.value;
     if(beforeModel && _breakpoints.size){
       var afterModel = analyzeProgramRows(codeEl.value.split('\n'));
-      var delta = afterModel.blocks.length - beforeModel.blocks.length;
+      var delta = afterModel.blockCount - beforeModel.blockCount;
       if(delta !== 0){
         var insertedRow = afterModel.rows[plan.insertLine];
         var pivot = insertedRow && insertedRow.blockNo !== null ? insertedRow.blockNo : 0;
@@ -505,7 +515,7 @@ function problemBlockNumber(lineIndex){
   var model=analyzeProgramRows(codeEl.value.split('\n'));
   var row=model.rows[Math.max(0,Math.min(model.rows.length-1,lineIndex))];
   if(row && row.blockNo!==null) return row.blockNo;
-  return model.blocks.length ? model.blocks[model.blocks.length-1].blockNo : 0;
+  return Math.max(0,model.blockCount-1);
 }
 
 function formatBlockNum(n){
@@ -818,7 +828,8 @@ function deleteLineN(n,confirmed){
   _undoPush();
   var deleteFrom=block.anchor,deleteTo=block.end;
   lines.splice(deleteFrom, deleteTo - deleteFrom + 1);
-  _shiftBreakpointsAfterEdit(block.blockNo + 1, -1, block.blockNo);
+  for(var gone=0;gone<block.count;gone++) _breakpoints.delete(block.blockNo+gone);
+  _shiftBreakpointsAfterEdit(block.blockNo + block.count, -block.count);
   codeEl.value=lines.join('\n');
   var newPos=lines.slice(0,deleteFrom).join('\n').length;
   if(deleteFrom > 0) newPos++;

@@ -7,13 +7,21 @@
 // its first term, and a partly read decimal-comma value kept its ",5".
 var Q_POPUP_LINE_RE = /^(\s*Q\d+)(?:\s*=\s*([+-]?(?:Q\d+|\d+(?:[.,]\d*)?|[.,]\d+)|FAUTO|FMAX|AUTO)|\s+(FAUTO|FMAX))(?=\s*(?:;|$))/i;
 
+// A sub-block with one plain value: CYCL DEF 7.1 X+60, CYCL DEF 10.1 IROT-Q5.
+var SUB_VALUE_LINE_RE = /^(\s*CYCL\s+DEF\s+(?:7\.\d+|10\.1)\s+)(I?)(X|Y|Z|ROT)([+-]?(?:Q\d+|\d+(?:[.,]\d*)?|[.,]\d+))(?=\s*(?:;|$))/i;
+var MIRROR_LINE_RE = /^(\s*CYCL\s+DEF\s+8\.1)((?:\s+[A-Z])*)(?=\s*(?:;|$))/i;
+var _qPopupIncr = null; // incremental value of a sub-block; null for a Q row
+
 // Returns true when the popup opened; the caller falls back to text editing.
 function openQPopup(lineIdx){
   var lines = codeEl.value.split('\n');
   var line = lines[lineIdx];
   if(!line) return false;
-  var m = line.match(Q_POPUP_LINE_RE);
+  if(MIRROR_LINE_RE.test(line)) return openMirrorPopup(lineIdx);
+  var m = line.match(Q_POPUP_LINE_RE), sub = m ? null : line.match(SUB_VALUE_LINE_RE);
+  if(sub) m = [sub[0], sub[1]+sub[3], sub[4]];
   if(!m) return false;
+  _qPopupIncr = sub ? !!sub[2] : null;
   // exit L field mode if active
   if(FM.active) exitFieldMode(true);
   _qPopupLine = lineIdx;
@@ -27,6 +35,7 @@ function openQPopup(lineIdx){
   var panel = document.getElementById('ctxPanel');
   var fmaxBtn = isFauto ? '<button class="fbar-fmax" onclick="qPanelSetVal(\'FAUTO\')">FAUTO</button>' : '';
   var qRefBtn = '<button class="fbar-fmax" onclick="qPanelInsertQ()" title="Insert Q parameter reference">Q</button>';
+  if(sub) qRefBtn = '<button id="qPanelIncr" class="fbar-fmax'+(_qPopupIncr?' sel':'')+'" onclick="qPanelToggleIncr()" aria-pressed="'+_qPopupIncr+'" title="Incremental value">I</button>' + qRefBtn;
   panel.innerHTML = '<div class="ctx-row1"><span style="font-family:var(--mono);font-size:11px;color:var(--text3);">'+toolEsc(label||qkey)+'</span><button style="margin-left:auto;font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 8px;" onclick="closeQPopup()">✕</button></div>'
     + '<div class="ctx-row2">'
     + '<input id="qPanelInput" type="text" inputmode="decimal" autocomplete="off" autocapitalize="characters" value="'+toolEsc(qval)+'"'
@@ -67,6 +76,32 @@ function openQPopup(lineIdx){
   return true;
 }
 
+function qPanelToggleIncr(){
+  _qPopupIncr = !_qPopupIncr;
+  var btn = document.getElementById('qPanelIncr'), inp = document.getElementById('qPanelInput');
+  if(btn){ btn.classList.toggle('sel', _qPopupIncr); btn.setAttribute('aria-pressed', String(_qPopupIncr)); }
+  if(inp) inp.focus();
+}
+
+// Axes of CYCL DEF 8.1; without an axis the row switches mirroring off.
+function openMirrorPopup(lineIdx){
+  if(FM.active) exitFieldMode(true);
+  _qPopupLine = lineIdx;
+  var active = codeEl.value.split('\n')[lineIdx].match(MIRROR_LINE_RE)[2].trim().toUpperCase().replace(/\s+/g,' ');
+  var choices = ['X','Y','X Y',''].map(function(axes){
+    return '<button class="fbar-drbtn'+(axes===active?' sel':'')+'" onclick="mirrorPanelSet(\''+axes+'\')">'+(axes||'NO ENT')+'</button>';
+  }).join('');
+  document.getElementById('ctxPanel').innerHTML = '<div class="ctx-row1"><span style="font-family:var(--mono);font-size:11px;color:var(--text3);">CYCL DEF 8.1 — mirrored axes (NO ENT = off)</span><button style="margin-left:auto;font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 8px;" onclick="closeQPopup()">✕</button></div>'
+    + '<div class="ctx-row2"><div class="fbar-dr">'+choices+'</div></div>';
+  return true;
+}
+
+function mirrorPanelSet(axes){
+  _writePopupLine(function(line){
+    return line.replace(MIRROR_LINE_RE, function(match, head){ return head + (axes ? ' '+axes : ''); });
+  });
+}
+
 function closeQPopup(){
   var panel = document.getElementById('ctxPanel');
   if(panel){ panel.innerHTML = ''; renderIdlePanel(); }
@@ -100,16 +135,24 @@ function qPanelConfirm(){
   var inp = document.getElementById('qPanelInput');
   var newVal = inp.value.trim().toUpperCase();
   if(!newVal || newVal==='Q' || newVal==='+Q' || newVal==='-Q'){ inp.style.borderColor='#ff5d5d'; inp.focus(); return; }
+  _writePopupLine(function(line){
+    if(_qPopupIncr!==null) return line.replace(SUB_VALUE_LINE_RE, function(match, head, incr, axis){
+      return head + (_qPopupIncr?'I':'') + axis + formatSignedNum(newVal);
+    });
+    return line.replace(Q_POPUP_LINE_RE, function(match, p1){
+      var prefix = p1.trimEnd();
+      if(newVal==='FMAX') return prefix + '=+9999';
+      if(newVal==='FAUTO') return prefix + ' FAUTO';
+      return prefix + '=' + formatSignedNum(newVal);
+    });
+  });
+}
+
+// Replaces the row the popup was opened on and closes the popup.
+function _writePopupLine(edit){
   if(codeEl && (_undoStack.length===0 || _undoStack[_undoStack.length-1]!==codeEl.value)) _undoPush();
   var lines = codeEl.value.split('\n');
-  var line = lines[_qPopupLine];
-  line = line.replace(Q_POPUP_LINE_RE, function(match, p1){
-    var prefix = p1.trimEnd();
-    if(newVal==='FMAX') return prefix + '=+9999';
-    if(newVal==='FAUTO') return prefix + ' FAUTO';
-    return prefix + '=' + formatSignedNum(newVal);
-  });
-  lines[_qPopupLine] = line;
+  lines[_qPopupLine] = edit(lines[_qPopupLine]);
   codeEl.value = lines.join('\n');
   if(typeof syncEditorSelection==='function') syncEditorSelection(_programLineOffset(lines,_qPopupLine));
   dirty=true; updateLineNums(); runValidation();

@@ -60,6 +60,10 @@ retain their original terms. This does not change the Android repository.
    without `LBL 0`, including a nested section inside a subprogram. Expansion
    is recursive but must remain bounded to 32 levels and 200000 blocks. Do not
    combine fall-through and calls accidentally in lessons or demos.
+   `expandLblLines()` runs the program flow in order, because the jumps
+   `FN 9` to `FN 12` depend on the current Q values. A label that is only a
+   jump address takes no `LBL 0` from the subprogram around it. An endless
+   jump loop rejects the whole path instead of showing a truncated one.
 2. **Zero is a valid Q value:** use `Q !== undefined ? Q : default`, never
    `Q || default` for cycle parameters.
 3. **Voxel detail and budgets:** Low/Default/High target 100/150/200 with
@@ -99,9 +103,13 @@ retain their original terms. This does not change the Android repository.
     halo; Measure raycasting stays recursive while the live mesh is a group.
     `VX.top` is an upper bound of the solid layers per column: anything that
     refills stock must set `VX.top=null`.
-13. **Cycle feeds and visibility:** cycle `FAUTO` uses the active `TOOL CALL`
+13. **Cycle calls:** `CYCL CALL POS` positions with R0 and its feed acts only
+   on that move; its Z is added to Q203 for that one call. M89, M99 and
+   `CYCL CALL` under RL/RR are validator errors.
+   **Cycle feeds and visibility:** cycle `FAUTO` uses the active `TOOL CALL`
    feed. The official `AUTO` spelling is equivalent only for Q206 in supported
-   Cycles 200, 201 and 208; reject it on non-feed Q parameters. Positioning
+   Cycles 200, 201 and 208 and for Q206, Q207 and Q385 in Cycles 251 to 253;
+   reject it on non-feed Q parameters. Positioning
    `F AUTO` is equivalent to `FAUTO` in every supported positioning family.
    Cycle 200 retracts stay FMAX; Cycle 209 stays pitch×RPM. Only marked
    cycle-internal sub-frame reversals get the held midpoint render.
@@ -118,6 +126,13 @@ retain their original terms. This does not change the Android repository.
     contour tangent; `LIN_Z` changes only the simultaneous tool-axis endpoint.
     A nominal contour may retrace an earlier edge; loop detection rejects only
     intersections introduced by compensation, including at generated corners.
+    `RND` joins lines and arcs as one exact arc (`_rndFit`); if it does not
+    fit, the programmed corner stays and one error is reported. `CHF` stands
+    only between straight lines and no `RND` stands directly before `CT`.
+    `Z`/`IZ` in C, CR or CT would select another arc plane, so the helix
+    uses `LIN_Z` only.
+    The contour is built in programmed coordinates and mapped when a segment is
+    placed, so the offset always works on the transformed contour (rule 25).
 15. **Collision is a warning, never a stop:** a rapid-into-material (FMAX)
    collision must report a pinned warning but must NOT halt the run — real
    machine-proven programs (e.g. a rapid onto a pre-drilled floor) play through
@@ -162,7 +177,10 @@ retain their original terms. This does not change the Android repository.
 19. **Program operations use logical NC blocks, not textarea rows:**
     `analyzeProgramRows()` is the source of truth for gutter numbering,
     selection, Problems labels, insertion, deletion and export. `CYCL DEF` plus
-    its directly following Q parameter rows is one block; tilde continuations
+    its directly following Q parameter rows is one block, and so are the
+    sub-blocks `CYCL DEF 7.0`, `7.1`... of Cycles 7, 8 and 10. Each sub-block
+    still has its own block number, so use `model.blockCount` and `block.count`
+    for numbers, never `model.blocks.length`; tilde continuations
     belong to their anchor block; an internal empty row is a numbered
     placeholder; only the final textarea newline is an artifact. Enter from
     anywhere in a cycle targets the first block after the complete cycle, and
@@ -278,6 +296,25 @@ retain their original terms. This does not change the Android repository.
     rejects the entire path rather than displaying a truncated run. Cycle 208
     ring subdivisions maintain at most 0.01 mm XY chord error independently of
     voxel quality. These are web changes pending a deliberate Android port.
+25. **Coordinate transformations:** Cycles 7, 8, 10 and 247 act at once and never
+    touch `activeCycle` or M89. They combine in the order of the program; a
+    redefined type keeps its place. `pos`, `curCC` and pending moves stay in
+    programmed coordinates and only `placeSegment()` maps them, so `from`/`to`,
+    `rc` and the geometry of a segment are physical. A mirrored system swaps
+    RL/RR and DR there, but the climb/up-cut direction of a machining cycle
+    stays physical. Displays use `segment.trans` to show the programmed
+    position and side. Validator and parser share `readTransformRow()`.
+26. **Pockets, slots and patterns:** `CYCLE_Q_PARAMS` and `CYCLE_Q_RANGES` are the
+    only lists of Q parameters and input ranges; validator and parser report
+    the same text at the `CYCL DEF` block, so Problems shows it once. Cycles 251,
+    252 and 253 share one path generator (`millPocket`): a rounded rectangle in
+    a local system, at most 1.41 x R between two laps, because more leaves
+    material in sharp corners. Cycles 220 and 221 run at once, at the first row
+    after their Q rows, and are not machining cycles: the active cycle and M89
+    stay, but Q200, Q203, Q204 (and Q224 for Cycle 251) keep the values of the
+    pattern. `RCUTS` is the number of center-cutting teeth, not the cutting
+    width of the TNC tool table, so the plunging helix always has the effective
+    tool radius.
 
 Add a numbered rule only for a durable invariant that is not already covered.
 Resolved narratives belong in `BUG_HISTORY.md`; retired architecture detail and
