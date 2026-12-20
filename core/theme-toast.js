@@ -22,6 +22,7 @@ function toggleTheme(){
   if(typeof scene!=='undefined' && scene && scene.userData.grid && typeof _applyGridTheme==='function'){
     _applyGridTheme(scene.userData.grid);
   }
+  if(typeof curView!=='undefined' && curView==='2d' && typeof draw2dFull==='function') draw2dFull();
 }
 
 function openAboutPopup(){

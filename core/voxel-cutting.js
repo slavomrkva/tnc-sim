@@ -1,5 +1,43 @@
+// Codes in VX.cut: 0 = uncut, 1..253 = tool color, 254 = collision of the
+// non-cutting shank or holder (red), 255 = removed but without its own color.
+var VX_COLLISION_CODE = 254;
+var VX_COLLISION_RGB = [0.92, 0.20, 0.20];
+var VX_ZONE_EPS = 1e-6; // mm, keeps a cut exactly LCUTS deep inside the flutes
+
+function vxCutRGB(code, stock){
+  if(code===VX_COLLISION_CODE) return VX_COLLISION_RGB;
+  return code>0 && code<VX_COLLISION_CODE ? TOOL_CUT_COLORS[(code-1)%TOOL_CUT_COLORS.length] : stock;
+}
+
+// T numbers reach 999; larger ones fold onto the same palette color so that
+// they can never read as a reserved code.
+function vxToolCode(toolNum){
+  var n=toolNum||1;
+  return n<VX_COLLISION_CODE ? n : (n-1)%TOOL_CUT_COLORS.length+1;
+}
+
+// Widest radius of the tool that can reach the stock with its tip at tz.
+function vxToolMaxRadius(toolR, toolShape, tz){
+  var maxR=toolR;
+  if(toolShape && toolShape.type==='cone' && toolShape.mode!=='drill'){
+    // Countersink/chamfer: toolR (R+DR) is the tool's own tip radius, so the
+    // widest point is the larger of it and the LCUTS/angle design radius.
+    maxR=Math.max(toolR,(toolShape.lcuts||9999)*Math.tan((toolShape.angle/2)*Math.PI/180));
+  }
+  if(toolShape && toolShape.lcomp>0 && tz+toolShape.lcomp<VX.maxZ) maxR=Math.max(maxR,toolShape.holderR);
+  return maxR;
+}
+
+// 0 = cutting edge, 1 = shank above LCUTS, 2 = holder above L+DL.
+function vxBodyZone(toolShape, lcuts, dz2){
+  if(toolShape && toolShape.lcomp>0 && dz2>toolShape.lcomp+VX_ZONE_EPS) return 2;
+  return dz2>lcuts+VX_ZONE_EPS && !(toolShape && toolShape.lcutsAuto) ? 1 : 0;
+}
+
 // Shared physical profile: cutting and collision must agree at every Z slice.
+// Above the effective protrusion L+DL the spindle-side holder replaces the tool.
 function vxToolRadiusAtHeight(toolR, toolShape, dz2){
+    if(toolShape && toolShape.lcomp>0 && dz2>toolShape.lcomp+VX_ZONE_EPS) return toolShape.holderR;
     var effR = toolR;
     if(toolShape && toolShape.type==='ball'){
       // Ball nose: _r2 is effective cutting radius (R2+DR), but sphere HEIGHT from tip = original R2
@@ -80,6 +118,7 @@ function vxDisposeObject(obj, disposeMaterials){
 }
 
 function vxInit(prog){
+  if(typeof resetCutContact==='function') resetCutContact();
   if(VX && VX.mesh){ scene.remove(VX.mesh); vxDisposeObject(VX.mesh,true); }
   var min=prog.blkMin, max=prog.blkMax;
   var w=max.x-min.x, d=max.y-min.y, h=max.z-min.z;
@@ -111,6 +150,7 @@ function vxInit(prog){
 function vxReset(){
   if(!VX||!prog) return;
   VX.top=null; // full stock again: column tops restart from the top layer
+  if(typeof resetCutContact==='function') resetCutContact();
   var cylVxR = VX.blkCyl || null;
   var min=prog.blkMin;
   for(var iz=0;iz<VX.nz;iz++) for(var iy=0;iy<VX.ny;iy++) for(var ix=0;ix<VX.nx;ix++){
@@ -141,28 +181,59 @@ function vxColumnTops(){
 }
 
 // Per-layer scratch buffers shared by every cut step.
-var _vxLayerR2=new Float64Array(0), _vxLayerColor=new Uint8Array(0);
+var _vxLayerR2=new Float64Array(0), _vxLayerColor=new Uint8Array(0), _vxLayerZone=new Uint8Array(0);
 
-function vxCut(tx,ty,tz,toolR,toolShape){
+// Shank and holder touch stock that the flutes have just passed, so sampling and
+// rounding leave single voxels on a finished wall. A contact is therefore only
+// confirmed once the body is this deep inside a removed voxel (in cells).
+var VX_CONTACT_TOL = 0.25;
+
+// Confirm or drop the contacts waiting in contact.pending [grid index, ix, iy, iz].
+function vxConfirmContact(contact, tx, ty, tz, toolR, toolShape, lcuts){
+  var pending=contact.pending, keep=[], zone=0, cell=Math.min(VX.dx,VX.dy), i;
+  for(i=0;i<pending.length;i++){
+    var p=pending[i], dz2=VX.oz+p[3]*VX.dz-tz, z=vxBodyZone(toolShape,lcuts,dz2);
+    if(!z) continue;
+    var r=vxToolRadiusAtHeight(toolR,toolShape,dz2);
+    var d=Math.hypot(VX.ox+p[1]*VX.dx-tx, VX.oy+p[2]*VX.dy-ty);
+    if(d<=r-Math.min(VX_CONTACT_TOL*cell,r/2)) zone=Math.max(zone,z);
+    if(d<=r+cell) keep.push(p);
+  }
+  if(!zone){ contact.pending=keep; return; }
+  for(i=0;i<pending.length;i++){
+    // An earlier step removed the voxel, so its chunk may already be meshed.
+    VX.cut[pending[i][0]]=VX_COLLISION_CODE;
+    vxMarkDirtyBounds(pending[i][1],pending[i][1],pending[i][2],pending[i][2]);
+  }
+  VX.dirty=true;
+  contact.pending=[];
+  contact.active=zone;
+  contact.confirmed=Math.max(contact.confirmed,zone);
+}
+
+// Solid stock left in a thin cylinder around a vertical axis? The floor voxel of
+// an earlier cut to zLo is already gone, so a finished hole reads as empty.
+function vxCoreHasStock(tx, ty, zLo, zHi, r){
+  if(!VX) return false;
+  var ix0=Math.max(0,Math.ceil((tx-r-VX.ox)/VX.dx)), ix1=Math.min(VX.nx-1,Math.floor((tx+r-VX.ox)/VX.dx));
+  var iy0=Math.max(0,Math.ceil((ty-r-VX.oy)/VX.dy)), iy1=Math.min(VX.ny-1,Math.floor((ty+r-VX.oy)/VX.dy));
+  var iz0=Math.max(0,Math.ceil((zLo+VX_ZONE_EPS-VX.oz)/VX.dz)), iz1=Math.min(VX.nz-1,Math.floor((zHi-VX.oz)/VX.dz));
+  for(var iy=iy0;iy<=iy1;iy++) for(var ix=ix0;ix<=ix1;ix++){
+    var ddx=VX.ox+ix*VX.dx-tx, ddy=VX.oy+iy*VX.dy-ty;
+    if(ddx*ddx+ddy*ddy>r*r) continue;
+    for(var iz=iz0;iz<=iz1;iz++) if(VX.grid[(iz*VX.ny+iy)*VX.nx+ix]) return true;
+  }
+  return false;
+}
+
+function vxCut(tx,ty,tz,toolR,toolShape,contact){
   // toolShape: null=cylinder, {type:'ball',r2:R2} or {type:'cone',angle:deg,mode:'drill'|'countersink',lcuts:..}
+  //   plus lcomp (L+DL) and holderR for the holder, lcutsAuto when LCUTS is not a real flute length.
+  // contact: {pending,active,confirmed} collects shank/holder contacts over consecutive
+  //   steps; without it every voxel removed by the shank or holder is a collision.
   if(!VX) return;
   if(tz>VX.maxZ) return;
-  var maxR = toolR;
-  // For cone tools, max radius can be larger than toolR at top
-  if(toolShape && toolShape.type==='cone'){
-    if(toolShape.mode==='drill'){
-      // Drill/reamer: physical max radius IS toolR (the real, fixed drill radius) — no wider scan needed
-      maxR = toolR;
-    } else {
-      // Countersink/chamfer: toolR (R+DR) is the tool's own tip radius (≈0 for a
-      // sharp point, or real for a flat/truncated tip) — the cone widens from
-      // there, so the physical max radius is whichever is larger: toolR itself,
-      // or the LCUTS/angle-derived design diameter.
-      var _hr = (toolShape.angle/2)*Math.PI/180;
-      var _coneMaxScan = (toolShape.lcuts || 9999) * Math.tan(_hr);
-      maxR = Math.max(toolR, _coneMaxScan);
-    }
-  }
+  var maxR = vxToolMaxRadius(toolR, toolShape, tz);
   var ixMin=Math.max(0,Math.floor((tx-maxR-VX.ox)/VX.dx)-1);
   var ixMax=Math.min(VX.nx-1,Math.ceil((tx+maxR-VX.ox)/VX.dx)+1);
   var iyMin=Math.max(0,Math.floor((ty-maxR-VX.oy)/VX.dy)-1);
@@ -173,15 +244,18 @@ function vxCut(tx,ty,tz,toolR,toolShape){
   var changed=false;
   var changedIxMin=VX.nx, changedIxMax=-1, changedIyMin=VX.ny, changedIyMax=-1;
   var grid=VX.grid, cut=VX.cut, nx=VX.nx, nxy=VX.nx*VX.ny, tops=vxColumnTops();
-  if(_vxLayerR2.length<VX.nz){ _vxLayerR2=new Float64Array(VX.nz); _vxLayerColor=new Uint8Array(VX.nz); }
-  var layerR2=_vxLayerR2, layerColor=_vxLayerColor, toolColor=currentToolNum||1;
+  if(_vxLayerR2.length<VX.nz){ _vxLayerR2=new Float64Array(VX.nz); _vxLayerColor=new Uint8Array(VX.nz); _vxLayerZone=new Uint8Array(VX.nz); }
+  var layerR2=_vxLayerR2, layerColor=_vxLayerColor, toolColor=vxToolCode(currentToolNum);
+  var layerZone=_vxLayerZone, flutesEnd=(toolShape && toolShape.lcomp>0 ? Math.min(_lcutsZ,toolShape.lcomp) : _lcutsZ)+VX_ZONE_EPS;
   for(var lz=izMin;lz<=izMax;lz++){
     var pz=VX.oz+lz*VX.dz;
     if(pz < tz - VX.dz*0.5){ layerR2[lz]=-1; continue; }
     var dz2 = pz - tz;
     var effR = vxToolRadiusAtHeight(toolR, toolShape, dz2);
     layerR2[lz]=effR*effR;
-    layerColor[lz]=(dz2<=_lcutsZ)?toolColor:255;
+    if(dz2<=flutesEnd){ layerZone[lz]=0; layerColor[lz]=toolColor; continue; }
+    layerZone[lz]=vxBodyZone(toolShape, _lcutsZ, dz2);
+    layerColor[lz]=layerZone[lz] && !(contact && !contact.active) ? VX_COLLISION_CODE : 255;
   }
   for(var iy=iyMin;iy<=iyMax;iy++){
     var ddy=VX.oy+iy*VX.dy-ty, ddy2=ddy*ddy;
@@ -193,6 +267,10 @@ function vxCut(tx,ty,tz,toolR,toolShape){
         if(dist2<=layerR2[iz] && grid[gi]){
           grid[gi]=0;
           cut[gi]=layerColor[iz];
+          if(contact && layerZone[iz]){
+            contact.touched=true;
+            if(!contact.active) contact.pending.push([gi,ix,iy,iz]);
+          }
           hit=true;
         }
       }
@@ -212,6 +290,7 @@ function vxCut(tx,ty,tz,toolR,toolShape){
     VX.hasCut=true;
     if(blockEdges&&blockEdges.visible) blockEdges.visible=false;
   }
+  if(contact && contact.pending.length) vxConfirmContact(contact,tx,ty,tz,toolR,toolShape,_lcutsZ);
 }
 
 function vxMarkDirtyBounds(ixMin,ixMax,iyMin,iyMax){
@@ -293,7 +372,11 @@ function vxBuildGeometryRange(cellX0,cellX1,cellY0,cellY1){
       var cutZ=Math.round(((paz+pbz+pcz)/3-VX.oz)/VX.dz);
       var isCut=0;
       if(cutX>=0&&cutX<nx&&cutY>=0&&cutY<ny&&cutZ>=0&&cutZ<nz) isCut=cut[cutZ*nxy+cutY*nx+cutX];
-      var rgb=(isCut>0&&isCut<255)?TOOL_CUT_COLORS[(isCut-1)%TOOL_CUT_COLORS.length]:stockColor;
+      // A wall lies halfway between a solid and a removed voxel and may round to
+      // the solid one; a collision must show on every side of the cut.
+      if(!isCut && (cut[cell]===VX_COLLISION_CODE||cut[cell+1]===VX_COLLISION_CODE||cut[cell+nx]===VX_COLLISION_CODE||cut[cell+nx+1]===VX_COLLISION_CODE||
+        cut[cell+nxy]===VX_COLLISION_CODE||cut[cell+nxy+1]===VX_COLLISION_CODE||cut[cell+nxy+nx]===VX_COLLISION_CODE||cut[cell+nxy+nx+1]===VX_COLLISION_CODE)) isCut=VX_COLLISION_CODE;
+      var rgb=vxCutRGB(isCut,stockColor);
       verts[v]=pax;verts[v+1]=pay;verts[v+2]=paz;
       verts[v+3]=pbx;verts[v+4]=pby;verts[v+5]=pbz;
       verts[v+6]=pcx;verts[v+7]=pcy;verts[v+8]=pcz;
@@ -383,28 +466,51 @@ function shouldHoldVisibleSegment(sm, progress, remaining, segTime){
   return !!(sm && sm.ensureVisible && progress===0 && segTime>0 && remaining>=segTime);
 }
 
-function rapidCollision(sm, cx, cy, cz){
-  // Report a rapid-into-material collision as a warning WITHOUT stopping the
-  // run: real machine programs (e.g. a rapid onto a pre-drilled floor) can be
-  // fine in practice, so the simulation must play through to the end. Report
-  // only the first hit and latch _collisionActive so the warning stays pinned
-  // (updateStatus keeps it until reset) instead of being overwritten by the
-  // per-block running status. mode is deliberately left untouched.
-  if(window._collisionActive) return;
-  var msg='⚠ COLLISION — '+(sm.rapid?'rapid move':'stopped spindle moving')+' into material at X'+cx.toFixed(1)+' Y'+cy.toFixed(1)+' Z'+cz.toFixed(1);
+// Pin a simulation warning in the status line WITHOUT stopping the run: real
+// machine programs (e.g. a rapid onto a pre-drilled floor) can be fine in
+// practice, so playback goes on to the end and mode is left untouched.
+// _collisionActive latches it: updateStatus keeps the text until reset instead of
+// overwriting it with the per-block running status. The first message wins, except
+// that a collision replaces a technology warning ('tech').
+function latchSimWarning(msg, isCollision){
+  if(window._collisionActive && !(isCollision && window._collisionActive==='tech')) return;
+  window._collisionActive=false;
   updateStatus(msg, false);
   var statusEl=document.getElementById('statusMsg');
-  if(statusEl){ statusEl.style.color='#ff5d5d'; statusEl.style.fontWeight='bold'; }
-  // keep collision message until reset
-  window._collisionActive=true;
+  if(statusEl){ statusEl.style.color=isCollision?'#ff5d5d':'#e08a1e'; statusEl.style.fontWeight='bold'; }
+  window._collisionActive=isCollision ? true : 'tech';
+}
+
+function _simPos(x, y, z){ return 'X'+x.toFixed(1)+' Y'+y.toFixed(1)+' Z'+z.toFixed(1); }
+
+function rapidCollision(sm, cx, cy, cz){
+  latchSimWarning('⚠ COLLISION — '+(sm.rapid?'rapid move':'stopped spindle moving')+' into material at '+_simPos(cx,cy,cz), true);
+}
+
+// Feed motion that pushed the non-cutting shank (zone 1) or the holder (zone 2) into stock.
+function toolBodyCollision(zone, sm, toolShape, cx, cy, cz){
+  var mm=function(v){ return String(Math.round(v*1000)/1000)+' mm'; };
+  latchSimWarning((zone===2
+    ? '⚠ HOLDER COLLISION — T'+sm.toolNum+' deeper than L+DL ('+mm(toolShape.lcomp)+')'
+    : '⚠ SHANK COLLISION — T'+sm.toolNum+' cutting deeper than LCUTS ('+mm(toolShape.lcuts)+')')+' at '+_simPos(cx,cy,cz), true);
+}
+
+// Technology checks on vertical feed, against the stock BEFORE the segment cuts.
+// Only the core (half the tool radius) counts: a pilot hole or a plunge beside
+// the stock keeps the non-cutting center free.
+function plungeWarnings(sm, tool, toolR, zShift){
+  if(!(sm.to.z-sm.from.z < -1e-6) || Math.hypot(sm.to.x-sm.from.x, sm.to.y-sm.from.y) >= 1e-6) return;
+  var tapping=!!sm.threadHand;
+  if(!tapping && !(tool && inferToolType(tool)==='MILL' && tool.RCUTS===0)) return;
+  if(!vxCoreHasStock(sm.to.x, sm.to.y, sm.to.z+zShift, sm.from.z+zShift, toolR*0.5)) return;
+  latchSimWarning(tapping
+    ? '⚠ TAPPING SOLID STOCK — hole at X'+sm.to.x.toFixed(1)+' Y'+sm.to.y.toFixed(1)+' is not pre-drilled to Z'+sm.to.z.toFixed(1)
+    : '⚠ PLUNGE — T'+sm.toolNum+' has RCUTS=0 (non-center-cutting) plunging straight into material at '+_simPos(sm.to.x,sm.to.y,sm.to.z), false);
 }
 
 function vxCollides(tx, ty, tz, toolR, toolShape){
   if(!VX) return false;
-  var maxR=toolR;
-  if(toolShape && toolShape.type==='cone' && toolShape.mode!=='drill'){
-    maxR=Math.max(toolR,(toolShape.lcuts||9999)*Math.tan(toolShape.angle*Math.PI/360));
-  }
+  var maxR=vxToolMaxRadius(toolR,toolShape,tz);
   var ixMin=Math.max(0,Math.floor((tx-maxR-VX.ox)/VX.dx));
   var ixMax=Math.min(VX.nx-1,Math.ceil((tx+maxR-VX.ox)/VX.dx));
   var iyMin=Math.max(0,Math.floor((ty-maxR-VX.oy)/VX.dy));
@@ -436,9 +542,16 @@ function advance(dt){
   _advanceCarry = 0;
   var frameStart = _advanceNow();
   var guard = 0;
+  var _keepStatus = false;
   while(remaining > 0 && subIndex < sub.length && guard < 200000){
     guard++;
     var sm = sub[subIndex];
+    if(mode==='running' && subProgress===0 && typeof _shouldBreakAtSeg==='function' && _shouldBreakAtSeg(sm)){
+      _pauseAtBreakpoint(sm);
+      _keepStatus = true;
+      remaining = 0;
+      break;
+    }
     var spd = segSpeed(sm);
     var segTime = sm.dwellSeconds>0 ? sm.dwellSeconds / simTimeScale() : sm.len / spd;
     var tLeft = (1 - subProgress) * segTime;
@@ -466,6 +579,7 @@ function advance(dt){
       var _pauseCode=mControlPauseCode(sm);
       if(_pauseCode && mode==='running'){
         mode='paused';
+        _keepStatus = true;
         updateStatus(_pauseCode==='M6'
           ? 'M6 — tool change. Press Run to continue.'
           : 'M0 — program stopped. Press Run to continue.', false);
@@ -527,7 +641,9 @@ function advance(dt){
     var _sm = sub[subIndex];
     var src = _programRows().rows[_sm.srcLine] || '';
     var bi = _sm.blockIndex;
-    updateStatus('Step '+bi+'/'+prog.totalBlocks+':  '+src.trim(), mode==='running'||mode==='stepping');
+    if(!_keepStatus){
+      updateStatus('Step '+bi+'/'+prog.totalBlocks+':  '+src.trim(), mode==='running'||mode==='stepping');
+    }
     currentFeed = (_sm.rapid || _sm.isMseg) ? 0 : (_sm.feed || 0);
     if(_sm.spindleS && _sm.spindleS > 0) currentSpindle = _sm.spindleS;
     if(typeof _sm.spindleOn !== 'undefined') currentSpindleOn = !!_sm.spindleOn;
@@ -540,4 +656,5 @@ function advance(dt){
       highlightActiveLine(activeSrcLine);
     }
   }
+  if(typeof updateScrubberUI === 'function') updateScrubberUI();
 }

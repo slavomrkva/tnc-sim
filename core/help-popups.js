@@ -30,8 +30,8 @@ function openHelp(){
   var b=document.getElementById('helpBody');
   var h='<p style="font-size:12px;color:var(--text3);margin-bottom:16px;line-height:1.6">Quick reference for TNC Sim. On desktop choose <b style="color:var(--text2);">Help → Hover help</b> and move the pointer over any button.</p>';
   var groups=[
-    {label:'Simulation controls',keys:['run','step','stop','reset','speed','path','measure']},
-    {label:'Views',keys:['view-3d','view-2d','view-tools']},
+    {label:'Simulation controls',keys:['run','step-back','step','stop','reset','speed','path','measure','section']},
+    {label:'Views',keys:['view-3d','view-2d','view-tools','view-presets']},
     {label:'Quality',keys:['q-low','q-med','q-high']},
     {label:'Editor',keys:['editor','line-nums','export','bug-report']},
     {label:'Motion commands',keys:['L','C','CC','CR','CT','RND','CHF','LP','CP','P','I']},

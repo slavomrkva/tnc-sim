@@ -128,8 +128,8 @@ validationMode='warning';
 context.runValidation(false);
 assert.strictEqual(elements.problemsValidatorToggle.style.display,'none',
   'warnings alone do not expose the validator toggle');
-assert.strictEqual((simControlsSource.match(/runValidation\(false\)/g)||[]).length,2,
-  'Run and Step are the two explicit full-validation entry points');
+assert.strictEqual((simControlsSource.match(/runValidation\(false\)/g)||[]).length,1,
+  'simulation-start controls share one explicit full-validation gate');
 assert.deepStrictEqual(fullValidationCallFiles,['core/sim-controls.js'],
   'no programming function or editor panel can invoke full validation');
 assert.doesNotMatch(panelsSource,/_idleValidator/,

@@ -137,14 +137,19 @@ html[data-theme="light"] .syn-cycle{color:#8a5a12;}
 html[data-theme="light"] #pathToggle,
 html[data-theme="light"] #stockToggle,
 html[data-theme="light"] #measureBtn,
+html[data-theme="light"] #sectionBtn,
 html[data-theme="light"] #refineBtnCanvas,
+html[data-theme="light"] #nominalToggle,
+html[data-theme="light"] #fit2dBtn,
 html[data-theme="light"] #toolLegend,
-html[data-theme="light"] #measureOverlay{
+html[data-theme="light"] #measureOverlay,
+html[data-theme="light"] #sectionPanel,
+html[data-theme="light"] #viewBar{
   background:rgba(38,40,43,0.86) !important;
   color:#edeef0 !important;
   box-shadow:0 1px 6px rgba(0,0,0,0.18);
 }
-#stockToggle:disabled,#measureBtn:disabled{opacity:.42;cursor:not-allowed !important;}
+#stockToggle:disabled,#measureBtn:disabled,#sectionBtn:disabled{opacity:.42;cursor:not-allowed !important;}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
 html{height:100%;}
 body{background:var(--bg);color:var(--text);font-family:var(--sans);height:100%;display:flex;flex-direction:column;overscroll-behavior:none;-webkit-text-size-adjust:100%;}
@@ -1330,9 +1335,14 @@ html[data-theme="light"].ui-shell .program-autosave-status[data-state="restored"
 html[data-theme="light"].ui-shell #pathToggle,
 html[data-theme="light"].ui-shell #stockToggle,
 html[data-theme="light"].ui-shell #measureBtn,
+html[data-theme="light"].ui-shell #sectionBtn,
 html[data-theme="light"].ui-shell #refineBtnCanvas,
+html[data-theme="light"].ui-shell #nominalToggle,
+html[data-theme="light"].ui-shell #fit2dBtn,
 html[data-theme="light"].ui-shell #toolLegend,
-html[data-theme="light"].ui-shell #measureOverlay{background:rgba(255,255,255,.94) !important;color:#15171a !important;border-color:#9a9ea5 !important;box-shadow:0 1px 4px rgba(0,0,0,.16);}
+html[data-theme="light"].ui-shell #measureOverlay,
+html[data-theme="light"].ui-shell #sectionPanel,
+html[data-theme="light"].ui-shell #viewBar{background:rgba(255,255,255,.94) !important;color:#15171a !important;border-color:#9a9ea5 !important;box-shadow:0 1px 4px rgba(0,0,0,.16);}
 
 /* Light theme, second pass: mid-grey chrome so panels, white controls and the
    white editor are clearly distinct without going back to black blocks. */
@@ -1546,3 +1556,88 @@ html[data-theme="light"] body.learn-locked #keypad .key:not(.learn-off) *{color:
 /* Light theme practice: the question card is pale yellow like the answer rows. */
 html[data-theme="light"] body.learn-practice .learn-answer-head,
 html[data-theme="light"] body.learn-practice .lp-task{--learn-question-bg:#fbf0d4;background:#fbf0d4;}
+
+/* ── M2: Playback debugging (Step Back, Timeline Scrubber, Breakpoints, Q-Watch) ── */
+.btn-step-back:disabled{opacity:.42;cursor:default;pointer-events:none;}
+.line-nums .ln.ln-bp-able{cursor:pointer;}
+.line-nums .ln.bp{color:#ff7b7b;font-weight:600;}
+html[data-theme="light"] .line-nums .ln.bp{color:#c92a2a;}
+.ln-bp{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 1px rgba(239,68,68,.35);flex-shrink:0;margin-right:2px;}
+
+.scrubber-bar{display:flex;align-items:center;gap:10px;padding:4px 14px;border-top:1px solid var(--border);background:var(--surface);font-family:var(--mono);font-size:11px;color:var(--text3);flex-shrink:0;}
+.scrub-lbl{white-space:nowrap;min-width:86px;color:var(--text2);font-size:10.5px;}
+.scrub-range{flex:1;min-width:60px;height:4px;accent-color:var(--accent);cursor:pointer;margin:0;}
+.scrub-range:disabled{opacity:.45;cursor:default;}
+.scrub-time{white-space:nowrap;font-size:10.5px;color:var(--text3);}
+.scrub-btn{font-family:var(--mono);font-size:10px;padding:2px 8px;border:1px solid var(--border);border-radius:4px;background:var(--surface2);color:var(--text2);cursor:pointer;white-space:nowrap;flex-shrink:0;}
+.scrub-btn:hover{border-color:var(--accent);color:var(--text);}
+html[data-theme="light"].ui-shell .scrubber-bar{background:#525860 !important;border-top-color:#3f444b;color:#e3e5e8;}
+html[data-theme="light"].ui-shell .scrubber-bar .scrub-lbl{color:#f5f6f7;}
+html[data-theme="light"].ui-shell .scrubber-bar .scrub-time{color:#c8ccd1;}
+html[data-theme="light"].ui-shell .scrubber-bar .scrub-btn{background:#eef0f2;color:#15171a;border-color:transparent;}
+html[data-theme="light"].ui-shell .scrubber-bar .scrub-btn:hover{background:#ffffff;color:#000;}
+@media(max-width:520px){
+  .scrubber-bar{gap:6px;padding:4px 8px;}
+  .scrub-lbl{min-width:0;font-size:10px;}
+  .scrub-time{display:none;}
+  .scrub-btn{padding:2px 6px;font-size:9.5px;}
+}
+
+/* Extended #simInfoPanel Q-Watch pill & drawer */
+.sim-q-pill{pointer-events:auto;margin-top:3px;font-family:var(--mono);font-size:10px;padding:1px 7px;border:1px solid var(--border);border-radius:10px;background:rgba(14,16,20,.78);color:var(--text3);cursor:pointer;line-height:1.5;}
+.sim-q-pill.has-q{color:#c6adf5;border-color:rgba(198,173,245,.45);}
+.sim-q-pill.open,.sim-q-pill:hover{border-color:var(--accent);color:var(--text);}
+.sim-q-watch{pointer-events:auto;margin-top:4px;background:rgba(14,16,20,.88);border:1px solid var(--border);border-radius:6px;padding:5px 8px;min-width:130px;max-width:210px;max-height:160px;overflow-y:auto;line-height:1.45;box-shadow:0 4px 12px rgba(0,0,0,.35);}
+.sim-q-row{display:flex;justify-content:space-between;gap:10px;font-size:10px;color:var(--text2);padding:1px 2px;border-radius:3px;}
+.sim-q-row.changed{background:rgba(20,184,166,.16);color:#5eead4;}
+.sim-q-k{color:#c6adf5;font-weight:500;}
+.sim-q-row.changed .sim-q-k{color:#5eead4;}
+.sim-q-v{font-variant-numeric:tabular-nums;text-align:right;}
+.sim-q-empty{font-size:10px;color:var(--text3);font-style:italic;}
+html[data-theme="light"] .sim-q-pill{background:rgba(255,255,255,.92);color:#3d4146;border-color:#9a9ea5;}
+html[data-theme="light"] .sim-q-pill.has-q{color:#6d28d9;border-color:rgba(109,40,217,.45);}
+html[data-theme="light"] .sim-q-watch{background:rgba(255,255,255,.95);border-color:#9a9ea5;color:#15171a;box-shadow:0 2px 10px rgba(0,0,0,.16);}
+html[data-theme="light"] .sim-q-row{color:#1f2328;}
+html[data-theme="light"] .sim-q-k{color:#6d28d9;}
+html[data-theme="light"] .sim-q-row.changed{background:rgba(15,118,110,.14);color:#0f5132;}
+html[data-theme="light"] .sim-q-row.changed .sim-q-k{color:#0f5132;}
+html[data-theme="light"] .sim-q-empty{color:#50545a;}
+
+/* ── M3: Interactive 2D CAD/CAM XY toolpath view ── */
+#view2d canvas{display:block;width:100%;height:100%;}
+.v2d-coords{position:absolute;right:10px;bottom:10px;z-index:5;pointer-events:none;font-family:var(--mono);font-size:10.5px;font-variant-numeric:tabular-nums;padding:4px 9px;border-radius:5px;border:1px solid var(--border);background:rgba(14,16,20,.82);color:var(--text2);white-space:nowrap;backdrop-filter:blur(4px);}
+#nominalToggle.active{border-color:rgba(250,204,21,.55) !important;color:#facc15 !important;}
+html[data-theme="light"] .v2d-coords{background:rgba(255,255,255,.92);border-color:#9a9ea5;color:#1f2328;}
+html[data-theme="light"] #nominalToggle.active{border-color:#b45309 !important;color:#b45309 !important;}
+
+/* ── M4: 3D cross-section panel & view preset bar ── */
+#viewBar{position:absolute;bottom:36px;right:10px;z-index:6;display:flex;align-items:center;gap:3px;padding:3px 4px;border:1px solid var(--border);border-radius:6px;background:rgba(14,16,20,.78);backdrop-filter:blur(4px);font-family:var(--mono);max-width:calc(100% - 20px);flex-wrap:wrap;}
+#viewBar button{font-family:var(--mono);font-size:10px;line-height:1.2;padding:3px 6px;border:1px solid transparent;border-radius:4px;background:transparent;color:var(--text3);cursor:pointer;white-space:nowrap;}
+#viewBar button:hover{color:var(--text);background:rgba(255,255,255,.07);}
+#viewBar button.active{border-color:var(--accent);color:var(--accent);}
+#viewBar .vbar-sep{width:1px;height:14px;background:var(--border);margin:0 2px;flex-shrink:0;}
+#sectionPanel{position:absolute;bottom:72px;right:10px;z-index:6;width:220px;max-width:calc(100% - 20px);padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:rgba(14,16,20,.85);color:var(--text2);backdrop-filter:blur(4px);font-family:var(--mono);font-size:10px;box-sizing:border-box;}
+#sectionPanel .sec-row{display:flex;align-items:center;gap:4px;}
+#sectionPanel .sec-row + .sec-row{margin-top:6px;}
+#sectionPanel button{font-family:var(--mono);font-size:10px;padding:2px 7px;border:1px solid var(--border);border-radius:4px;background:transparent;color:var(--text3);cursor:pointer;}
+#sectionPanel button.active{border-color:var(--accent);background:var(--accent);color:#fff;}
+#sectionFlipBtn{margin-left:auto;}
+#sectionSlider{flex:1;min-width:0;accent-color:var(--accent);cursor:pointer;}
+#sectionValue{min-width:56px;text-align:right;font-variant-numeric:tabular-nums;color:var(--text2);white-space:nowrap;}
+html[data-theme="light"] #viewBar button{color:#d5d8de;}
+html[data-theme="light"] #viewBar button:hover{color:#fff;background:rgba(255,255,255,.12);}
+html[data-theme="light"] #viewBar button.active{border-color:var(--accent);color:var(--accent);}
+html[data-theme="light"] #sectionPanel button{color:#d5d8de;border-color:rgba(255,255,255,.22);}
+html[data-theme="light"] #sectionPanel button.active{border-color:var(--accent);background:var(--accent);color:#fff;}
+html[data-theme="light"] #sectionValue{color:#edeef0;}
+html[data-theme="light"].ui-shell #viewBar button{color:#2c3036;}
+html[data-theme="light"].ui-shell #viewBar button:hover{color:#15171a;background:rgba(0,0,0,.06);}
+html[data-theme="light"].ui-shell #viewBar button.active{border-color:var(--accent);color:var(--accent);}
+html[data-theme="light"].ui-shell #sectionPanel button{color:#2c3036;border-color:#c2c6cc;}
+html[data-theme="light"].ui-shell #sectionPanel button.active{border-color:var(--accent);background:var(--accent);color:#fff;}
+html[data-theme="light"].ui-shell #sectionValue{color:#15171a;}
+@media (max-width:600px){
+  #viewBar{padding:2px 3px;gap:2px;}
+  #viewBar button{padding:3px 5px;font-size:9.5px;}
+  #sectionPanel{bottom:70px;width:205px;}
+}

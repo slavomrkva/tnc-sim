@@ -18,6 +18,9 @@ const webApp = fs.readFileSync(path.join(root, 'web/app.js'), 'utf8');
 const bugReport = fs.readFileSync(path.join(root, 'core/bug-report.js'), 'utf8');
 const programAutosave = fs.readFileSync(path.join(root, 'core/program-autosave.js'), 'utf8');
 const learnTutorial = fs.readFileSync(path.join(root, 'core/learn-tutorial.js'), 'utf8');
+const simControls = fs.readFileSync(path.join(root, 'core/sim-controls.js'), 'utf8');
+const render3d = fs.readFileSync(path.join(root, 'core/render3d.js'), 'utf8');
+const measureTool = fs.readFileSync(path.join(root, 'core/measure-tool.js'), 'utf8');
 
 let failures = 0;
 const fail = (m) => { console.error('✗ ' + m); failures++; };
@@ -36,6 +39,8 @@ for (const m of bugReport.matchAll(/_bugT\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m
 for (const m of programAutosave.matchAll(/_programAutosaveT\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m[1]);
 // core/learn-tutorial.js localizes through its own _lt() wrapper (Android has no t())
 for (const m of learnTutorial.matchAll(/_lt\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m[1]);
+// core/sim-controls.js, render3d.js and measure-tool.js localize via _simTr() (Android has no t())
+for (const src of [simControls, render3d, measureTool]) for (const m of src.matchAll(/_simTr\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m[1]);
 
 // keys defined in the German map
 const deStart = i18n.indexOf('de: {');

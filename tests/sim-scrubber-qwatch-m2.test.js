@@ -1,0 +1,428 @@
+'use strict';
+// M2: Playback debugging (seekToBlock, Step Back, timeline scrubber, breakpoints,
+// Run-to-cursor) and extended Live CNC Status (RL/RR/R0, vc, fz, CYCL, CC, Q-Watch).
+const assert = require('assert');
+const vm = require('vm');
+const { context, read } = require('./_simulation-harness');
+
+const indexHtml = read('index.html');
+const i18nSrc = read('web/i18n.js');
+
+function makeHarness(code, extraTools) {
+  const c = context(code);
+  // Load editor-core (breakpoints, analyzeProgramRows) and sim-controls
+  c.FM = { active: false };
+  c.BUILDERS = {};
+  c.DEMO_PROGRAMS = [];
+  c.DEFAULT_CODE = code;
+  c._undoStack = [];
+  c._redoStack = [];
+  c._undoMax = 50;
+  c._selectedLine = 0;
+  c._liveEditLine = -1;
+  c.lastSel = { start: 0, end: 0 };
+  c.problemsData = [];
+  c.problemsOpen = false;
+  c.fixedProblems = {};
+  c.dirty = false;
+  c.currentLBL = null;
+  c.currentFeed = 0;
+  c.currentSpindle = 0;
+  c.currentSpindleOn = false;
+  c.currentCoolantOn = false;
+  c.curView = '3d';
+  c.atcArm = null;
+  c.pendingToolGroup = null;
+  c.feedBuf = {};
+  c.rapidBuf = {};
+  c.bufClear = () => {};
+  c.bufAppend = () => {};
+  c.bufRefresh = () => {};
+  c.placeTool = () => {};
+  c.render3dFrame = () => {};
+  c.buildToolMesh = () => { c.spies.buildToolMesh++; };
+  c.renderProblems = () => {};
+  c.updateLineNums = () => { c.spies.updateLineNums++; };
+  c.renderIdlePanel = () => {};
+  c.runValidation = () => { c.spies.runValidation++; };
+  c.hasErrors = () => false;
+  c.errorCount = () => 0;
+  c.TOOL_CUT_COLORS = [[0.1, 0.2, 0.9], [0.1, 0.7, 0.9], [0.3, 0.4, 0.5]];
+
+  // Mock DOM elements observed by sim-controls / scrubber / info panel
+  const els = {
+    simInfoPanel: { style: {}, innerHTML: '' },
+    simScrubber: { min: '0', max: '0', value: '0', disabled: false },
+    scrubberBlock: { textContent: '' },
+    scrubberTime: { textContent: '' },
+    stepBackBtn: { disabled: true },
+    refineBtnCanvas: { style: {}, disabled: false, textContent: '' },
+    statusMsg: { style: {}, textContent: '' },
+    estTime: { textContent: '' },
+    staleSimWarning: { style: {} },
+    toolLegend: { style: {}, innerHTML: '' },
+    problems: { style: {} },
+    problemsList: { style: {}, innerHTML: '' },
+    problemsCount: { innerHTML: '' },
+    problemsValidatorToggle: { style: {}, classList: { add(){}, remove(){} }, setAttribute(){} },
+    progTitleName: { textContent: '' }
+  };
+  c.document = { getElementById: id => els[id] || null };
+  c.navigator = { userAgent: '' };
+  c.location = { search: '' };
+  c.els = els;
+  c.lineNums = { querySelectorAll: () => [], scrollTop: 0 };
+  c.getComputedStyle = () => ({ lineHeight: '20' });
+  c.codeEl = {
+    value: code,
+    selectionStart: 0,
+    selectionEnd: 0,
+    scrollTop: 0,
+    clientHeight: 400,
+    setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
+  };
+
+  c.spies = {
+    vxRebuildMesh: 0,
+    vxReset: 0,
+    resetState: 0,
+    cancelRefine: 0,
+    startATC: 0,
+    buildToolMesh: 0,
+    updateLineNums: 0,
+    runValidation: 0
+  };
+  c.statusLog = [];
+  c.updateStatus = (msg, running) => { c.statusLog.push({ msg, running: !!running }); };
+
+  vm.runInContext(read('core/editor-core.js'), c, { filename: 'core/editor-core.js' });
+  vm.runInContext(read('core/sim-controls.js'), c, { filename: 'core/sim-controls.js' });
+
+  // Wrap spies around real functions
+  const origVxReset = c.vxReset;
+  c.vxReset = function() { c.spies.vxReset++; return origVxReset.apply(this, arguments); };
+  const origResetState = c.resetState;
+  c.resetState = function() { c.spies.resetState++; return origResetState.apply(this, arguments); };
+  const origCancelRefine = c.cancelRefine;
+  c.cancelRefine = function() { c.spies.cancelRefine++; return origCancelRefine.apply(this, arguments); };
+  c.vxRebuildMesh = function() { c.spies.vxRebuildMesh++; if (c.VX) c.VX.dirty = false; };
+  c.startATC = function() { c.spies.startATC++; };
+
+  if (extraTools) {
+    for (const [n, t] of Object.entries(extraTools)) {
+      c.toolLibrary = c.toolLibrary.filter(x => x.T !== +n).concat({ ...t, T: +n });
+    }
+  }
+
+  c.prog = c.parseProgram(code);
+  c.sub = c.prog.sub;
+  c.dirty = false;
+  c.vxInit(c.prog);
+  c.resetState();
+  c.spies.vxReset = 0;
+  c.spies.resetState = 0;
+  c.spies.cancelRefine = 0;
+  c.spies.vxRebuildMesh = 0;
+  c.spies.startATC = 0;
+  return c;
+}
+
+// ── 1. Per-segment metadata: Q snapshots, CC pole, CYCL, RL/RR/R0 ──
+{
+  const code = [
+    'BEGIN PGM META MM',
+    'BLK FORM 0.1 Z X+0 Y+0 Z-20',
+    'BLK FORM 0.2 X+100 Y+100 Z+0',
+    'TOOL CALL 1 Z S3000 F600',
+    'M3',
+    'Q1 = +10',
+    'Q2 = Q1 + 15',
+    'L X+10 Y+10 R0 FMAX',
+    'L Z-5 F300',
+    'Q1 = +40',
+    'CC X+50 Y+50',
+    'L X+Q1 Y+Q2 RL F600',
+    'L X+80 Y+25 RL',
+    'L X+80 Y+75 RL',
+    'L X+10 Y+75 R0 FMAX',
+    'CYCL DEF 200 DRILLING',
+    ' Q200=+2',
+    ' Q201=-10',
+    ' Q206=+150',
+    ' Q202=+5',
+    ' Q210=+0',
+    ' Q203=+0',
+    ' Q204=+20',
+    ' Q211=+0',
+    'L X+50 Y+50 FMAX M99',
+    'L Z+50 R0 FMAX M30',
+    'END PGM META MM'
+  ].join('\n');
+
+  const c = makeHarness(code);
+  assert.ok(Array.isArray(c.prog.qSnapshots) && c.prog.qSnapshots.length >= 4, 'qSnapshots captures each Q assignment');
+
+  // Segment from L Z-5 (before Q1=+40 and CC X+50 Y+50) must NOT see Q1=40 or CC!
+  const segBefore = c.sub.find(s => s.srcLine === 8);
+  assert.ok(segBefore, 'segment at L Z-5 exists');
+  assert.strictEqual(c.prog.qSnapshots[segBefore.qSnapId][1], 10, 'pending move before Q1=+40 keeps Q1=10');
+  assert.strictEqual(c.prog.qSnapshots[segBefore.qSnapId][2], 25, 'pending move sees Q2=25');
+  assert.strictEqual(segBefore.cc, null, 'pending move before CC has cc=null');
+  assert.strictEqual(segBefore.cycleType, 0, 'move before CYCL DEF 200 has cycleType=0');
+
+  // Compensated move after Q1=+40 and CC X+50 Y+50
+  const segRL = c.sub.find(s => s.rc === 'RL');
+  assert.ok(segRL, 'compensated RL segment exists');
+  assert.strictEqual(c.prog.qSnapshots[segRL.qSnapId][1], 40, 'RL segment sees updated Q1=40');
+  assert.deepEqual(segRL.cc, { x: 50, y: 50 }, 'RL segment carries CC pole');
+
+  // Drilling cycle move after CYCL DEF 200
+  const segCyc = c.sub.find(s => s.cycleType === 200);
+  assert.ok(segCyc, 'drilling segment carries cycleType=200');
+}
+
+// ── 2. Deterministic seekToBlock (forward, backward, to 0, to end) & Step Back ──
+{
+  const code = [
+    'BEGIN PGM SEEK MM',
+    'BLK FORM 0.1 Z X+0 Y+0 Z-20',
+    'BLK FORM 0.2 X+80 Y+80 Z+0',
+    'TOOL CALL 1 Z S3000 F600',
+    'M3',
+    'L X+10 Y+10 R0 FMAX',
+    'L Z-6 F300',
+    'L X+60 Y+10 F600',
+    'L X+60 Y+60',
+    'L Z+20 FMAX',
+    'TOOL CALL 4 Z S2000 F200',
+    'M3',
+    'L X+30 Y+30 R0 FMAX',
+    'L Z-10 F200',
+    'L Z+50 R0 FMAX M30',
+    'END PGM SEEK MM'
+  ].join('\n');
+
+  // Reference: full normal run via advance()
+  const ref = makeHarness(code);
+  ref.mode = 'running';
+  let ticks = 0;
+  while (ref.mode === 'running' && ticks++ < 5000) ref.advance(1000);
+  assert.strictEqual(ref.mode, 'done', 'reference run finishes');
+  const fullGrid = Buffer.from(ref.VX.grid);
+  const fullCut = Buffer.from(ref.VX.cut);
+
+  // Reference at mid block (block 4: after L X+60 Y+10)
+  const midBlock = 4;
+  const refMid = makeHarness(code);
+  assert.strictEqual(refMid.seekToBlock(midBlock), true, 'seek forward to midBlock succeeds');
+  assert.strictEqual(refMid.mode, 'paused', 'seek to midBlock leaves mode=paused');
+  assert.strictEqual(refMid.spies.vxRebuildMesh, 1, 'seek rebuilds voxel mesh exactly once');
+  assert.strictEqual(refMid.spies.cancelRefine, 1, 'seek cancels active/stale Refine');
+  assert.strictEqual(refMid.spies.vxReset, 0, 'forward seek from 0 does not redundantly vxReset');
+  const midGrid = Buffer.from(refMid.VX.grid);
+  const midCut = Buffer.from(refMid.VX.cut);
+  const midPos = { ...refMid.toolPos };
+  const midSubIndex = refMid.subIndex;
+
+  // Continue forward seek from midBlock to totalBlocks (crosses tool change T1 -> T4!)
+  refMid.spies.vxRebuildMesh = 0;
+  refMid.spies.startATC = 0;
+  refMid.spies.buildToolMesh = 0;
+  refMid.THREE_OK = true;
+  refMid.toolGroup = {};
+  assert.strictEqual(refMid.seekToBlock(refMid.prog.totalBlocks), true, 'seek forward to end succeeds');
+  assert.strictEqual(refMid.mode, 'done', 'seek to end sets mode=done');
+  assert.strictEqual(refMid.currentToolNum, 4, 'tool number updates across tool change');
+  assert.strictEqual(refMid.spies.startATC, 0, 'batch seek skips ATC animation across tool changes');
+  assert.strictEqual(refMid.spies.buildToolMesh, 1, 'batch seek rebuilds tool mesh once after tool change');
+  refMid.THREE_OK = false;
+  refMid.toolGroup = null;
+  assert.strictEqual(refMid.spies.vxRebuildMesh, 1, 'second forward seek rebuilds voxel mesh once');
+  assert.ok(fullGrid.equals(Buffer.from(refMid.VX.grid)), 'seek-to-end VX.grid matches full advance() run');
+  assert.ok(fullCut.equals(Buffer.from(refMid.VX.cut)), 'seek-to-end VX.cut matches full advance() run');
+
+  // Backward seek from end back to midBlock: must rewind via resetState + vxReset and match midBlock byte-for-byte
+  refMid.spies.vxReset = 0;
+  refMid.spies.resetState = 0;
+  refMid.spies.vxRebuildMesh = 0;
+  assert.strictEqual(refMid.seekToBlock(midBlock), true, 'backward seek to midBlock succeeds');
+  assert.strictEqual(refMid.spies.resetState, 1, 'backward seek calls resetState');
+  assert.strictEqual(refMid.spies.vxReset, 1, 'backward seek calls vxReset');
+  assert.strictEqual(refMid.spies.vxRebuildMesh, 1, 'backward seek rebuilds mesh once');
+  assert.strictEqual(refMid.subIndex, midSubIndex, 'backward seek restores exact subIndex');
+  assert.deepEqual(refMid.toolPos, midPos, 'backward seek restores exact toolPos');
+  assert.ok(midGrid.equals(Buffer.from(refMid.VX.grid)), 'backward seek VX.grid matches forward seek byte-for-byte');
+  assert.ok(midCut.equals(Buffer.from(refMid.VX.cut)), 'backward seek VX.cut matches forward seek byte-for-byte');
+  assert.strictEqual(refMid.els.simScrubber.value, String(midBlock), 'scrubber slider synced to midBlock');
+  assert.strictEqual(refMid.els.scrubberBlock.textContent, `Block ${midBlock} / ${refMid.prog.totalBlocks}`, 'scrubber block label synced');
+  assert.strictEqual(refMid.els.stepBackBtn.disabled, false, 'Step Back enabled when curBlock > 0');
+
+  // Step Back one block at a time down to 0
+  let prev = midBlock;
+  while (prev > 0) {
+    refMid.onStepBack();
+    const cur = refMid._currentSimBlockIdx();
+    assert.ok(cur < prev, `Step Back reduces block (${prev} -> ${cur})`);
+    prev = cur;
+  }
+  assert.strictEqual(refMid.mode, 'idle', 'stepping back to block 0 returns to idle');
+  assert.strictEqual(refMid.subIndex, 0, 'stepping back to block 0 sets subIndex=0');
+  assert.strictEqual(refMid.els.stepBackBtn.disabled, true, 'Step Back disabled at block 0');
+  assert.strictEqual(refMid.VX.hasCut, false, 'workpiece uncut at block 0');
+}
+
+// ── 3. Breakpoints (single block, multi-iteration CALL LBL loop, edit shifting) & Run-to-Cursor ──
+{
+  const code = [
+    'BEGIN PGM BP MM',
+    'BLK FORM 0.1 Z X+0 Y+0 Z-20',
+    'BLK FORM 0.2 X+100 Y+100 Z+0',
+    'TOOL CALL 1 Z S3000 F600',
+    'M3',
+    'Q1 = +10',
+    'L X+10 Y+10 R0 FMAX',
+    'LBL 1',
+    'Q1 = Q1 + 10',
+    'L X+Q1 Y+20 F600',
+    'LBL 0',
+    'CALL LBL 1 REP 1',
+    'L Z+50 R0 FMAX M30',
+    'END PGM BP MM'
+  ].join('\n');
+
+  const c = makeHarness(code);
+  // Line 9 is 'L X+Q1 Y+20 F600' -> logical blockNo = 9
+  const bpBlock = c.getBlockNoAtLine(9);
+  assert.strictEqual(bpBlock, 9, 'line 9 maps to logical block B9');
+  assert.strictEqual(c.toggleBreakpoint(bpBlock), true, 'toggleBreakpoint enables B9');
+  assert.strictEqual(c.hasBreakpoint(bpBlock), true, 'hasBreakpoint(9) is true');
+
+  // Run: LBL 1 executes once on fall-through, and once via CALL LBL 1 REP 1 -> 2 hits!
+  c.onRun();
+  let ticks = 0;
+  while (c.mode === 'running' && ticks++ < 2000) c.advance(10);
+  assert.strictEqual(c.mode, 'paused', 'pauses at first hit of breakpoint B9');
+  assert.match(c.statusLog[c.statusLog.length - 1].msg, /Paused at breakpoint B9/, 'status shows Paused at breakpoint B9');
+  const firstHitIndex = c.subIndex;
+  assert.strictEqual(c.sub[firstHitIndex].srcLine, 9, 'paused right BEFORE executing B9 (fall-through)');
+
+  // Resume with onRun(): executes first hit, then hits B9 again on CALL LBL 1!
+  c.onRun();
+  assert.strictEqual(c.mode, 'running', 'onRun resumes from breakpoint pause');
+  ticks = 0;
+  while (c.mode === 'running' && ticks++ < 2000) c.advance(10);
+  assert.strictEqual(c.mode, 'paused', 'pauses on second execution of B9 inside CALL LBL loop');
+  assert.ok(c.subIndex > firstHitIndex, 'advanced to second iteration of B9');
+
+  // Resume again -> runs to completion
+  c.onRun();
+  ticks = 0;
+  while (c.mode === 'running' && ticks++ < 2000) c.advance(10);
+  assert.strictEqual(c.mode, 'done', 'finishes after resuming past last breakpoint hit');
+
+  // Clear breakpoints and test Run-to-Cursor on non-motion Q line (line 8 -> stops at line 9 B9)
+  c.clearBreakpoints();
+  assert.deepEqual(c.getBreakpoints(), [], 'clearBreakpoints removes all breakpoints');
+  c._selectedLine = 8; // Q1 = Q1 + 10
+  c._caretLineIdx = () => 8;
+  c.onRunToCursor();
+  assert.strictEqual(c.mode, 'running', 'onRunToCursor starts running (rewound from done)');
+  ticks = 0;
+  while (c.mode === 'running' && ticks++ < 2000) c.advance(10);
+  assert.strictEqual(c.mode, 'paused', 'onRunToCursor pauses at target block');
+  assert.match(c.statusLog[c.statusLog.length - 1].msg, /Paused at block B9/, 'Run-to-Cursor status reports block B9');
+
+  // Test breakpoint shifting on deleteLineN and clearing on editorClear
+  c.toggleBreakpoint(9);
+  c.deleteLineN(5); // delete Q1=+10 above B9 -> B9 shifts to B8
+  assert.deepEqual(c.getBreakpoints(), [8], 'deleting a block above shifts breakpoint down by 1');
+  c.editorClear();
+  assert.deepEqual(c.getBreakpoints(), [], 'editorClear clears breakpoints');
+}
+
+// ── 4. Extended #simInfoPanel: RL/RR/R0, vc, fz, CYCL, CC, and Q-Watch ──
+{
+  const code = [
+    'BEGIN PGM STATUS MM',
+    'BLK FORM 0.1 Z X+0 Y+0 Z-20',
+    'BLK FORM 0.2 X+100 Y+100 Z+0',
+    'TOOL CALL 1 Z S3183 F1273',
+    'M3',
+    'Q1 = +12.5',
+    'Q5 = +42',
+    'CC X+50 Y+40',
+    'L X+10 Y+10 R0 FMAX',
+    'L Z-5 F300',
+    'L X+20 Y+10 RL F1273',
+    'L X+80 Y+10 RL',
+    'L X+80 Y+60 RL',
+    'L X+10 Y+60 R0 FMAX',
+    'CYCL DEF 200 DRILLING',
+    ' Q200=+2',
+    ' Q201=-8',
+    ' Q206=+150',
+    ' Q202=+4',
+    ' Q210=+0',
+    ' Q203=+0',
+    ' Q204=+20',
+    ' Q211=+0',
+    'L X+50 Y+40 FMAX M99',
+    'L Z+50 R0 FMAX M30',
+    'END PGM STATUS MM'
+  ].join('\n');
+
+  // T1: R=5, DR=+0.5 => D_eff = 11 mm, CUT=4; S=3183, F=1273
+  const c = makeHarness(code, {
+    1: { TYPE: 'MILL', NAME: 'END<MILL>', L: 80, R: 5, R2: 0, DL: 0, DR: 0.5, DR2: 0, CUT: 4, RCUTS: 4, LCUTS: 30, ANGLE: 0, T_ANGLE: 0, PITCH: 0, TL: false, RT: 0, DOC: '' }
+  });
+
+  // Verify simCuttingData math directly
+  const cd = c.simCuttingData(c.getToolByNum(1), 3183, 1273);
+  const expectedVc = (Math.PI * 11 * 3183) / 1000;
+  const expectedFz = 1273 / (3183 * 4);
+  assert.ok(Math.abs(cd.vc - expectedVc) < 1e-9, 'vc uses D_eff = 2*(R+DR_table)');
+  assert.ok(Math.abs(cd.fz - expectedFz) < 1e-9, 'fz = F / (S * CUT)');
+
+  // Seek to an RL cutting block (e.g. L X+80 Y+10 RL)
+  const rlSeg = c.sub.find(s => s.rc === 'RL' && !s.rapid && s.feed === 1273);
+  assert.ok(rlSeg, 'RL feed cutting segment exists');
+  c.seekToBlock(rlSeg.blockIndex);
+  const htmlCollapsed = c.els.simInfoPanel.innerHTML;
+  assert.ok(htmlCollapsed.includes('END&lt;MILL&gt;'), 'tool name is XSS-escaped');
+  assert.ok(htmlCollapsed.includes('>RL<'), 'active RL compensation shown');
+  assert.ok(htmlCollapsed.includes(`vc ${expectedVc.toFixed(1)} m/min`), 'vc shown during active cutting');
+  assert.ok(htmlCollapsed.includes(`fz ${expectedFz.toFixed(3)} mm/tooth`), 'fz shown during active cutting');
+  assert.ok(htmlCollapsed.includes('CC X50 Y40'), 'active CC pole shown');
+  assert.ok(htmlCollapsed.includes('Q (2)'), 'Q pill shows count of active Q parameters');
+  assert.ok(!htmlCollapsed.includes('sim-q-watch'), 'Q-Watch starts collapsed');
+
+  // Expand Q-Watch
+  c.toggleQWatch();
+  const htmlOpen = c.els.simInfoPanel.innerHTML;
+  assert.ok(htmlOpen.includes('sim-q-watch'), 'Q-Watch opens on toggleQWatch()');
+  assert.ok(htmlOpen.includes('Q1') && htmlOpen.includes('12.5'), 'Q-Watch displays Q1=12.5');
+  assert.ok(htmlOpen.includes('Q5') && htmlOpen.includes('42'), 'Q-Watch displays Q5=42');
+
+  // Seek to rapid move -> vc / fz must NOT be shown during FMAX
+  const rapidSeg = c.sub.find(s => s.rapid && s.blockIndex > rlSeg.blockIndex && s.rc === 'R0');
+  assert.ok(rapidSeg, 'R0 rapid segment exists');
+  c.seekToBlock(rapidSeg.blockIndex);
+  assert.ok(c.els.simInfoPanel.innerHTML.includes('>R0<'), 'R0 shown after compensation cancel');
+  assert.ok(!c.els.simInfoPanel.innerHTML.includes('m/min'), 'vc hidden on FMAX rapid move');
+
+  // Seek to CYCL 200 segment -> CYCL 200 shown
+  const cycSeg = c.sub.find(s => s.cycleType === 200);
+  assert.ok(cycSeg, 'CYCL 200 segment exists');
+  c.seekToBlock(cycSeg.blockIndex);
+  assert.ok(c.els.simInfoPanel.innerHTML.includes('CYCL 200'), 'active CYCL 200 shown');
+}
+
+// ── 5. Markup & EN/DE i18n wiring ──
+assert.ok(indexHtml.includes('id="stepBackBtn"'), 'index.html has Step Back button');
+assert.ok(indexHtml.includes('id="simScrubber"'), 'index.html has timeline scrubber');
+assert.ok(indexHtml.includes('id="runToCursorBtn"'), 'index.html has Run-to-Cursor button');
+for (const key of ['toolbar.stepBack', 'toolbar.runToCursor', 'sim.block', 'sim.pausedAtBp', 'sim.mmPerTooth', 'sim.qWatchTitle', 'editor.bpToggle']) {
+  assert.ok(i18nSrc.includes(`'${key}':`), `web/i18n.js defines German translation for ${key}`);
+}
+
+console.log('sim-scrubber-qwatch-m2: seek, Step Back, scrubber, breakpoints, Run-to-Cursor, vc/fz, and Q-Watch passed');

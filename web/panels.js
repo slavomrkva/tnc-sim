@@ -52,6 +52,7 @@ function updateLineNums(){
   if(typeof window._growCode==='function') window._growCode();
   var lines = codeEl.value.split('\n');
   var model = analyzeProgramRows(lines);
+  if(typeof _pruneBreakpoints === 'function') _pruneBreakpoints(model.blocks.length);
   var blockNums = computeBlockNumbers(lines);
   var selectedRow = model.rows[_selectedLine];
   var selectedBlock = selectedRow ? selectedRow.blockIndex : null;
@@ -64,6 +65,8 @@ function updateLineNums(){
     if(isFixed){ if(!marks[pr.line]) marks[pr.line]='fixed'; }
     else if(marks[pr.line]!=='err') marks[pr.line]=pr.sev;
   }
+  var bpTitleRaw = (typeof t === 'function') ? t('editor.bpToggle', 'Click to toggle breakpoint') : 'Click to toggle breakpoint';
+  var bpTitle = (typeof toolEsc === 'function') ? toolEsc(bpTitleRaw) : bpTitleRaw;
   var html='';
   for(var i=0;i<lines.length;i++){
     var cls='ln'; if(marks[i]==='err')cls+=' err'; else if(marks[i]==='warn')cls+=' warn'; else if(marks[i]==='fixed')cls+=' fixed';
@@ -73,11 +76,19 @@ function updateLineNums(){
     var rowBlock=model.rows[i]&&model.rows[i].blockIndex!==null ? model.blocks[model.rows[i].blockIndex] : null;
     var lockedRow=typeof learnLineLocked==='function' && learnLineLocked(i);
     if(lockedRow) cls+=' learn-locked';
+    var isBp = blockNums[i]!==null && typeof hasBreakpoint==='function' && hasBreakpoint(blockNums[i]);
+    if(isBp) cls+=' bp';
+    var canBp = blockNums[i]!==null && !lockedRow;
+    if(canBp) cls+=' ln-bp-able';
     var deleteBtn=rowBlock
       ? (lockedRow
         ? '<button class="ln-del learn-off" disabled tabindex="-1" aria-hidden="true">&#10005;</button>'
-        : '<button class="ln-del" onclick="deleteLineN('+i+')" tabindex="-1">&#10005;</button>') : '';
-    html += '<div class="'+cls+'">'+deleteBtn+numLabel+'</div>';
+        : '<button class="ln-del" onclick="event.stopPropagation();deleteLineN('+i+')" tabindex="-1">&#10005;</button>') : '';
+    var bpDot = isBp ? '<span class="ln-bp" aria-hidden="true"></span>' : '';
+    var bpAttrs = canBp
+      ? ' data-block-no="'+blockNums[i]+'" onclick="toggleBreakpoint('+blockNums[i]+')" oncontextmenu="event.preventDefault();toggleBreakpoint('+blockNums[i]+')" title="'+bpTitle+'"'
+      : '';
+    html += '<div class="'+cls+'"'+bpAttrs+'>'+deleteBtn+bpDot+numLabel+'</div>';
   }
   lineNums.innerHTML = '<div style="padding:10px 0 200px;">' + html + '</div>';
   blockCountEl.textContent = model.blocks.length + ' ' + t('editor.blocks', 'blocks');

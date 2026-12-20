@@ -46,7 +46,7 @@ function expandLblLines(lines, issues){
 
   var expandedLines=[];
   var expansionLimitReported=false;
-  function pushExpanded(text,srcLine){
+  function pushExpanded(text,srcLine,originLine){
     if(expandedLines.length>=200000){
       if(issues&&!expansionLimitReported){
         issues.push({line:srcLine,sev:'err',msg:'Expanded label calls exceed the simulator limit of 200000 blocks — remaining calls ignored'});
@@ -54,7 +54,7 @@ function expandLblLines(lines, issues){
       }
       return false;
     }
-    expandedLines.push({text:text,srcLine:srcLine});
+    expandedLines.push({text:text,srcLine:srcLine,originLine:originLine!==undefined?originLine:srcLine});
     return true;
   }
 
@@ -81,7 +81,7 @@ function expandLblLines(lines, issues){
       }
       return true;
     }
-    return pushExpanded(entry.text,outputSrcLine);
+    return pushExpanded(entry.text,outputSrcLine,entry.srcLine);
   }
 
   for(var ti=0;ti<lines.length;ti++){
@@ -185,7 +185,7 @@ function parseProgram(code){
     if(typeof probs!=='undefined') pushParseProblem(probs,p);
     // Reject the whole path: a truncated program must not look complete.
     return {blkMin:{x:0,y:0,z:0},blkMax:{x:100,y:80,z:40},blkCyl:null,
-      hasStock:false,sub:[],problems:[p],totalBlocks:0,start:{x:0,y:0,z:90}};
+      hasStock:false,sub:[],problems:[p],totalBlocks:0,qSnapshots:[null],start:{x:0,y:0,z:90}};
   }
 }
 
@@ -1350,6 +1350,16 @@ function parseProgramBounded(code){
   var activeThreadHand = 0; // +1 right-hand, -1 left-hand during CYCL 209
   var coolantOn = false;  // M7/M8 = true, M9 = false
   var qVars = {};         // Q parameter values {1:50, 2:30, ...}
+  var qSnapshots = [null]; // immutable snapshots of qVars indexed by qSnapId (0 = empty)
+  var curQSnapId = 0;
+  var curCC = null;       // latest CC pole {x, y} shared by reference across segments
+  var _metaCC = null, _metaCycleType = 0, _metaQSnapId = 0, _metaOriginLine = 0;
+  function _snapshotQVars(){
+    var snap = {};
+    for(var qk in qVars) if(Object.prototype.hasOwnProperty.call(qVars, qk)) snap[qk] = qVars[qk];
+    qSnapshots.push(snap);
+    return qSnapshots.length - 1;
+  }
   var pendingDefTool = 0; // tool number from TOOL DEF
   var activeCycle = null; // current radius compensation: '', 'RL', 'RR', 'R0'
   // TOOL CALL is illegal while RL/RR is active. Once encountered, suppress
@@ -1371,6 +1381,10 @@ function parseProgramBounded(code){
     if(!isFinite(count)||count<0||generatedWork+count>PROGRAM_SEGMENT_LIMIT) throw programBudgetError(line);
   }
   function appendSegment(segment){
+    if(segment.cc===undefined) segment.cc=_metaCC;
+    if(segment.cycleType===undefined) segment.cycleType=_metaCycleType;
+    if(segment.qSnapId===undefined) segment.qSnapId=_metaQSnapId;
+    if(segment.originLine===undefined) segment.originLine=_metaOriginLine;
     checkBudget(1,segment.srcLine); generatedWork++; sub.push(segment);
   }
   var blockIndex = 0;
@@ -2021,7 +2035,7 @@ function parseProgramBounded(code){
       var tapTool = getToolByNum(toolNum);
       var tablePitch = tapTool ? Math.abs(Number(tapTool.PITCH)||0) : 0;
       if(tablePitch > 0 && Math.abs(tablePitch-pitch) > Math.max(1e-4, pitch*1e-3)){
-        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 209: |Q239| ('+pitch+'mm) does not match tool-table PITCH ('+tablePitch+'mm) — no tapping path generated'});
+        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 209: Q239 pitch ('+pitch+' mm) does not match tool T'+toolNum+' — tool-table PITCH ('+tablePitch+' mm) — no tapping path generated'});
         return;
       }
       var q257 = cycleQ(cy, 257, 0);
@@ -2126,10 +2140,15 @@ function parseProgramBounded(code){
     // contour's first cutting move that omits F would run at rapid instead of
     // the last programmed / FAUTO feed. Preserve and restore it around the loop.
     var _modalFeed=feed;
+    var _savedCC=_metaCC, _savedCycleType=_metaCycleType, _savedQSnapId=_metaQSnapId, _savedOriginLine=_metaOriginLine;
     var _lastPendingMove=pendingMoves.length ? pendingMoves[pendingMoves.length-1] : null;
     for(var mi=0;mi<pendingMoves.length;mi++){
       var mv=pendingMoves[mi];
       feed=mv.feed; blockIndex=mv.blockIdx;
+      _metaCC = mv.cc !== undefined ? mv.cc : _savedCC;
+      _metaCycleType = mv.cycleType !== undefined ? mv.cycleType : _savedCycleType;
+      _metaQSnapId = mv.qSnapId !== undefined ? mv.qSnapId : _savedQSnapId;
+      _metaOriginLine = mv.originLine !== undefined ? mv.originLine : mv.srcLine;
       if(typeof mv.spindleOn !== 'undefined') spindleOn=mv.spindleOn;
       if(typeof mv.spindleDir !== 'undefined') spindleDir=mv.spindleDir;
       if(mv.spindleS && mv.spindleS > 0) spindleS=mv.spindleS;
@@ -2210,11 +2229,13 @@ function parseProgramBounded(code){
       if(typeof _lastPendingMove.coolantAfter!=='undefined') coolantOn=_lastPendingMove.coolantAfter;
     }
     feed=_modalFeed; // restore modal feed (see note at top of flushPending)
+    _metaCC=_savedCC; _metaCycleType=_savedCycleType; _metaQSnapId=_savedQSnapId; _metaOriginLine=_savedOriginLine;
   }
 
   for(var i=0;i<expandedProg.length;i++){
     var raw = expandedProg[i].text.trim();
     var srcLineI = expandedProg[i].srcLine;
+    _metaOriginLine = expandedProg[i].originLine !== undefined ? expandedProg[i].originLine : srcLineI;
     var line = raw.toUpperCase().replace(/;.*$/,'')
       .replace(/^[ \t]*\d+[ \t]+(?=[A-Z;*])/,'') // tolerate PASTED machine code with block numbers ("12 TOOL CALL 5") — file import strips them too
       .replace(/(\d),(?=\d)/g,'$1.') // Heidenhain decimal comma -> dot (Q1+0,5774, X+10,5); MUST happen before any regex/eval below
@@ -2285,6 +2306,8 @@ function parseProgramBounded(code){
         if(_qNum===201 && typeof _qVal==='number' && _qVal>0) console.warn('Q201 depth should be negative (below surface), got +'+_qVal);
       } else {
         qVars[_qNum] = evalQExpr(_qExpr, qVars);
+        curQSnapId = _snapshotQVars();
+        _metaQSnapId = curQSnapId;
       }
       continue;
     }
@@ -2308,6 +2331,7 @@ function parseProgramBounded(code){
       var qm={}; var qr=line.match(/Q(\d+)\s*=?\s*([+-]?\d+\.?\d*)/g);
       if(qr) qr.forEach(function(q){ var m=q.match(/Q(\d+)\s*=?\s*([+-]?\d+\.?\d*)/); if(m) qm[m[1]]=pFloat(m[2]); });
       activeCycle={type:200, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-20), Q206:+(qm[206]!==undefined?qm[206]:150), Q202:+(qm[202]!==undefined?qm[202]:0), Q210:+(qm[210]!==undefined?qm[210]:0), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50), Q211:+(qm[211]!==undefined?qm[211]:0), Q395:+(qm[395]!==undefined?qm[395]:0)};
+      _metaCycleType = 200;
     }
     else if(line.indexOf('CYCL DEF 201')===0){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
@@ -2317,6 +2341,7 @@ function parseProgramBounded(code){
       // Zero is a valid Q value (NOTES rule #2): keep an explicit 0 for depth,
       // clearances and feeds instead of folding it into a default.
       activeCycle={type:201, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-10), Q206:+(qm[206]!==undefined?qm[206]:80), Q211:+(qm[211]!==undefined?qm[211]:0), Q208:+(qm[208]!==undefined?qm[208]:0), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50)};
+      _metaCycleType = 201;
     }
     else if(line.indexOf('CYCL DEF 209')===0){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
@@ -2328,6 +2353,7 @@ function parseProgramBounded(code){
       // Q257=0 means a single pass (no chip breaking). `qm||default` would drop
       // both back to their defaults. See NOTES rule #2. (Cycle 200 already does this.)
       activeCycle={type:209, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-10), Q239:+(qm[239]!==undefined?qm[239]:1.25), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50), Q257:+(qm[257]!==undefined?qm[257]:5), Q256:+(qm[256]!==undefined?qm[256]:0.2), Q336:+(qm[336]!==undefined?qm[336]:0), Q403:+(qm[403]!==undefined?qm[403]:1)};
+      _metaCycleType = 209;
     }
     else if(line.indexOf('CYCL DEF 208')===0){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
@@ -2338,6 +2364,7 @@ function parseProgramBounded(code){
       // Zero is a valid Q value (NOTES rule #2): an explicit Q201=0 must stay 0
       // (no cut), and Q334=0 keeps its documented single-revolution meaning.
       activeCycle={type:208, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-10), Q206:+(qm[206]!==undefined?qm[206]:150), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50), Q334:+(qm[334]!==undefined?qm[334]:0), Q335:+(qm[335]!==undefined?qm[335]:10), Q342:+(qm[342]!==undefined?qm[342]:0), Q351:+(qm[351]!==undefined?qm[351]:1), Q370:+(qm[370]!==undefined?qm[370]:0)};
+      _metaCycleType = 208;
     }
     else if(/^CYCL\s+DEF\s+\d+/.test(line)){
       // Unsupported cycle number (e.g. 7 datum shift, 203, 220 patterns...):
@@ -2346,6 +2373,7 @@ function parseProgramBounded(code){
       flushPending();
       modalCycleCall=false;
       activeCycle = null;
+      _metaCycleType = 0;
       var _unsup = line.match(/^CYCL\s+DEF\s+(\d+)/);
       pushParseProblem(parseProblems, {line:srcLineI, sev:'warn', msg:'CYCL DEF '+_unsup[1]+' is not supported by the simulator — cycle ignored (supported: 200, 201, 208, 209)'});
       console.warn('CYCL DEF '+_unsup[1]+' not supported — ignored');
@@ -2532,6 +2560,7 @@ function parseProgramBounded(code){
         if(cix) ccx=pos.x+parseFloat(cix[1]); else if(cx) ccx=parseFloat(cx[1]); else if(ccx===null) ccx=pos.x;
         if(ciy) ccy=pos.y+parseFloat(ciy[1]); else if(cy) ccy=parseFloat(cy[1]); else if(ccy===null) ccy=pos.y;
       }
+      if(ccx!==null && ccy!==null){ curCC={x:ccx,y:ccy}; _metaCC=curCC; }
     }
     else if(/^C(\s|$)/.test(line)){
       flushPending();
@@ -2597,7 +2626,7 @@ function parseProgramBounded(code){
         var tx=ccx+rad*Math.cos(ang), ty=ccy+rad*Math.sin(ang);
         if(/\bRL\b/.test(_lpCore)) rcState='RL'; else if(/\bRR\b/.test(_lpCore)) rcState='RR'; else if(/(?:^|\s)R0(?=\s|$)/.test(_lpCore)) rcState='R0'; // token match — 'R0.5' (CR radius) must NOT cancel compensation
         if(!isNaN(feed)&&feed<9000) lastDefinedFeed=feed;
-        var _pendingLP={from:{x:pos.x,y:pos.y,z:pos.z}, target:{x:tx,y:ty,z:pos.z}, rapid:_lpFeedState.rapid, srcLine:srcLineI, rc:rcState, feed:feed, spindleOn:spindleOn,spindleDir:spindleDir, spindleS:spindleS, coolantOn:coolantOn, blockIdx:blockIndex, modifier:null, rcActivation:(rcState==='RL'||rcState==='RR')&&rcState!==_priorRcLP, m99:_callCycleLP,mCodes:_mCodesLP.slice()};
+        var _pendingLP={from:{x:pos.x,y:pos.y,z:pos.z}, target:{x:tx,y:ty,z:pos.z}, rapid:_lpFeedState.rapid, srcLine:srcLineI, originLine:_metaOriginLine, rc:rcState, feed:feed, spindleOn:spindleOn,spindleDir:spindleDir, spindleS:spindleS, coolantOn:coolantOn, blockIdx:blockIndex, modifier:null, rcActivation:(rcState==='RL'||rcState==='RR')&&rcState!==_priorRcLP, m99:_callCycleLP,mCodes:_mCodesLP.slice(), cc:curCC, cycleType:activeCycle?activeCycle.type:0, qSnapId:curQSnapId};
         pendingMoves.push(_pendingLP);
         pos={x:tx,y:ty,z:pos.z};
         applyKnownMEnd(_mCodesLP);
@@ -2775,7 +2804,7 @@ function parseProgramBounded(code){
       };
       var hasM99=cycleCallForMCodes(_mCodesL);
       var isFmax = _lFeedState.rapid;
-      var _pendingL={from:{x:pos.x,y:pos.y,z:pos.z}, target:{x:target.x,y:target.y,z:target.z}, rapid:isFmax, srcLine:srcLineI, rc:rcState, feed:feed, spindleOn:spindleOn, spindleDir:spindleDir, spindleS:spindleS, coolantOn:coolantOn, blockIdx:blockIndex, modifier:null, rcActivation:(rcState==='RL'||rcState==='RR')&&rcState!==_priorRcL, m99:hasM99, mCodes:_mCodesL.slice()};
+      var _pendingL={from:{x:pos.x,y:pos.y,z:pos.z}, target:{x:target.x,y:target.y,z:target.z}, rapid:isFmax, srcLine:srcLineI, originLine:_metaOriginLine, rc:rcState, feed:feed, spindleOn:spindleOn, spindleDir:spindleDir, spindleS:spindleS, coolantOn:coolantOn, blockIdx:blockIndex, modifier:null, rcActivation:(rcState==='RL'||rcState==='RR')&&rcState!==_priorRcL, m99:hasM99, mCodes:_mCodesL.slice(), cc:curCC, cycleType:activeCycle?activeCycle.type:0, qSnapId:curQSnapId};
       pendingMoves.push(_pendingL);
       applyKnownMEnd(_mCodesL);
       _pendingL.spindleAfter=spindleOn;
@@ -2817,7 +2846,8 @@ function parseProgramBounded(code){
   // Process each contiguous run of RC-active segments. Within a run,
   // offset the polyline perpendicular by TOOL_R (left=RL, right=RR),
   // mitre at corners, and insert rounding arcs at convex outer corners.
-  applyRadiusComp(sub, parseProblems);
+  var nominalSub = [];
+  applyRadiusComp(sub, parseProblems, nominalSub);
 
   // In toolpath-only mode, frame the viewers around the actual motion instead
   // of the unused default workpiece dimensions.
@@ -2835,7 +2865,7 @@ function parseProgramBounded(code){
     viewMax={x:mx.x+pad,y:mx.y+pad,z:mx.z+pad};
   }
 
-  return {blkMin:blkMin, blkMax:blkMax, blkCyl:blkCyl, hasStock:hasStock, viewMin:viewMin, viewMax:viewMax, sub:sub, problems:parseProblems, totalBlocks:blockIndex, start:{x:blkMin.x,y:blkMax.y,z:blkMax.z+50}};
+  return {blkMin:blkMin, blkMax:blkMax, blkCyl:blkCyl, hasStock:hasStock, viewMin:viewMin, viewMax:viewMax, sub:sub, nominalSub:nominalSub, problems:parseProblems, totalBlocks:blockIndex, qSnapshots:qSnapshots, start:{x:blkMin.x,y:blkMax.y,z:blkMax.z+50}};
 }
 
 function _rcPoint(p){ return {x:p.x,y:p.y,z:p.z}; }
@@ -3230,15 +3260,15 @@ function _expandUncompensatedApproaches(sub,parseProblems){
   }
 }
 
-function applyRadiusComp(sub,parseProblems){
+function applyRadiusComp(sub,parseProblems,nominalSub){
   _expandUncompensatedApproaches(sub,parseProblems);
   var hasAnalytic=false;
   for(var ai=0;ai<sub.length;ai++) if((sub[ai].rc==='RL'||sub[ai].rc==='RR')&&sub[ai].rcGeom){ hasAnalytic=true; break; }
-  if(hasAnalytic) applyRadiusCompAnalytic(sub,parseProblems);
-  else _applyRadiusCompPolylineFallback(sub,parseProblems);
+  if(hasAnalytic) applyRadiusCompAnalytic(sub,parseProblems,nominalSub);
+  else _applyRadiusCompPolylineFallback(sub,parseProblems,nominalSub);
 }
 
-function applyRadiusCompAnalytic(sub,parseProblems){
+function applyRadiusCompAnalytic(sub,parseProblems,nominalSub){
   var i=0;
   while(i<sub.length){
     if(sub[i].rc!=='RL'&&sub[i].rc!=='RR'){ i++; continue; }
@@ -3255,7 +3285,7 @@ function applyRadiusCompAnalytic(sub,parseProblems){
       break;
     }
     var prev=i>0?sub[i-1]:null,next=j<sub.length?sub[j]:null;
-    var newLen=_offsetRunAnalytic(sub,i,j-1,side,prev,next,parseProblems)||0;
+    var newLen=_offsetRunAnalytic(sub,i,j-1,side,prev,next,parseProblems,nominalSub)||0;
     if(held.length) newLen+=_rcReinsertMEvents(sub,i,newLen,held);
     i+=newLen;
   }
@@ -3274,12 +3304,12 @@ function _rcReinsertMEvents(sub,start,len,held){
   return held.length;
 }
 
-function _offsetRunAnalytic(sub,a,b,side,prevSeg,nextSeg,parseProblems){
+function _offsetRunAnalytic(sub,a,b,side,prevSeg,nextSeg,parseProblems,nominalSub){
   var activation=sub[a]&&sub[a].rcActivation?sub[a]:null;
   if(!activation){
     var unsupported=false;
     for(var ui=a;ui<=b;ui++) if(!sub[ui].rcGeom){ unsupported=true; break; }
-    if(unsupported) return _offsetRunPolylineFallback(sub,a,b,side,prevSeg,nextSeg,parseProblems);
+    if(unsupported) return _offsetRunPolylineFallback(sub,a,b,side,prevSeg,nextSeg,parseProblems,nominalSub);
     _rcReport(parseProblems,sub[a]?sub[a].srcLine:0,'Radius compensation must be activated in an L or LP block — compensated cutting run rejected.');
     sub.splice(a,b-a+1); return 0;
   }
@@ -3307,7 +3337,7 @@ function _offsetRunAnalytic(sub,a,b,side,prevSeg,nextSeg,parseProblems){
   }
   var sideSign=side==='RL'?1:-1,items=[],xy=[];
   for(var gi=0;gi<groups.length;gi++){
-    if(!groups[gi].geom) return _offsetRunPolylineFallback(sub,a,b,side,prevSeg,nextSeg,parseProblems);
+    if(!groups[gi].geom) return _offsetRunPolylineFallback(sub,a,b,side,prevSeg,nextSeg,parseProblems,nominalSub);
     var prim=_rcOffsetGeom(groups[gi].geom,sideSign,radius);
     if(prim&&prim.type==='invalid'){
       _rcReport(parseProblems,prim.srcLine,'tool radius too large: inside contour radius is smaller than the effective tool radius ('+radius.toFixed(3)+'mm).');
@@ -3394,6 +3424,16 @@ function _offsetRunAnalytic(sub,a,b,side,prevSeg,nextSeg,parseProblems){
     var approach=_rcCloneSegment(activation,activation.from,firstStart,side,{rcActivation:true,programmedTo:_rcPoint(activation.to),rcGeom:firstGroup.geom});
     if(approach.len>1e-9) out.push(approach);
   }
+  if(nominalSub){
+    for(var ni=0;ni<items.length;ni++){
+      if(items[ni].prim.type==='vertical') continue;
+      var nSegs=items[ni].group.segments;
+      for(var ns=0;ns<nSegs.length;ns++){
+        var nsg=nSegs[ns];
+        nominalSub.push({from:_rcPoint(nsg.from),to:_rcPoint(nsg.to),srcLine:nsg.srcLine,blockIndex:nsg.blockIndex,toolNum:nsg.toolNum,rc:side});
+      }
+    }
+  }
   var current=firstStart;
   for(var ii=0;ii<items.length;ii++){
     var it=items[ii];
@@ -3452,7 +3492,7 @@ function _offsetRunAnalytic(sub,a,b,side,prevSeg,nextSeg,parseProblems){
   return out.length;
 }
 
-function _applyRadiusCompPolylineFallback(sub, parseProblems){
+function _applyRadiusCompPolylineFallback(sub, parseProblems, nominalSub){
   _offsetRunPolylineFallback._gouged = {}; // reset fallback diagnostics for this parse
   _offsetRunPolylineFallback._badRadius = {};
   var i=0;
@@ -3466,13 +3506,13 @@ function _applyRadiusCompPolylineFallback(sub, parseProblems){
     // Run is sub[i..j-1]
     var prevSeg = (i>0) ? sub[i-1] : null;
     var nextSeg = (j<sub.length) ? sub[j] : null;
-    var newLen = _offsetRunPolylineFallback(sub, i, j-1, side, prevSeg, nextSeg, parseProblems);
+    var newLen = _offsetRunPolylineFallback(sub, i, j-1, side, prevSeg, nextSeg, parseProblems, nominalSub);
     // offsetRun returns the new number of segments in the run
     i = i + (newLen||0);
   }
 }
 
-function _offsetRunPolylineFallback(sub, a, b, side, prevSeg, nextSeg, parseProblems){
+function _offsetRunPolylineFallback(sub, a, b, side, prevSeg, nextSeg, parseProblems, nominalSub){
   // Build vertex list from the run: V0=seg[a].from, V1=seg[a].to=seg[a+1].from, ...
   // Offset = the tool's reference-point radius R + DR (per-run tool, not global).
   // This positions the tool CENTER; the physical tool shape (cone/ball/flat) in
@@ -3682,6 +3722,14 @@ function _offsetRunPolylineFallback(sub, a, b, side, prevSeg, nextSeg, parseProb
     return 0;
   }
 
+  if(nominalSub){
+    var nStart = (sub[a] && sub[a].rcActivation) ? a+1 : a;
+    for(var nk=nStart;nk<=b;nk++){
+      var nOrig=sub[nk];
+      nominalSub.push({from:{x:nOrig.from.x,y:nOrig.from.y,z:nOrig.from.z},to:{x:nOrig.to.x,y:nOrig.to.y,z:nOrig.to.z},srcLine:nOrig.srcLine,blockIndex:nOrig.blockIndex,toolNum:nOrig.toolNum,rc:side});
+    }
+  }
+
   // Rewrite the run's segments to follow the offset point list.
   // We have (b-a+1) original segments and 'out' has >= nv points.
   // Rebuild: replace segment endpoints, distributing extra arc points.
@@ -3753,7 +3801,9 @@ function rebuildRunSegments(sub, a, b, out, outSeg){
       coolantOn:meta.coolantOn, len:len, blockIndex:meta.blockIndex, srcLine:meta.srcLine,
       rc:meta.rc, toolNum:meta.toolNum, pendingDef:meta.pendingDef,
       safeRetract:!!meta.safeRetract, ensureVisible:!!meta.ensureVisible,
-      dlPgm:meta.dlPgm||0, drPgm:meta.drPgm||0
+      dlPgm:meta.dlPgm||0, drPgm:meta.drPgm||0,
+      cc:meta.cc||null, cycleType:meta.cycleType||0, qSnapId:meta.qSnapId||0,
+      originLine:meta.originLine!==undefined?meta.originLine:meta.srcLine
     });
   }
   // Splice newSegs into sub in place of [a..b]
@@ -3833,7 +3883,7 @@ function triggerRefine(){
   var toolsMap = {};
   // Table values only — physical tool. Programmed TOOL CALL deltas travel
   // per-segment (dlPgm) in subArr; DR(pgm) is already baked into the offset path.
-  toolLibrary.forEach(function(t){ if(t&&t.T) toolsMap[t.T]={TYPE:(t.TYPE||inferToolType(t)),R:t.R||5,R2:t.R2||0,T_ANGLE:t.T_ANGLE||0,LCUTS:t.LCUTS||99999,DR:(t.DR||0),DR2:(t.DR2||0)}; });
+  toolLibrary.forEach(function(t){ if(t&&t.T) toolsMap[t.T]={TYPE:(t.TYPE||inferToolType(t)),R:t.R||5,R2:t.R2||0,T_ANGLE:t.T_ANGLE||0,LCUTS:t.LCUTS||99999,L:t.L||0,DL:t.DL||0,DR:(t.DR||0),DR2:(t.DR2||0)}; });
 
   // Serialize sub[] — only what worker needs
   var executedCount = (mode==='idle'||mode==='done') ? (subIndex>0?subIndex:sub.length) : subIndex;
@@ -3855,7 +3905,7 @@ function triggerRefine(){
     vxNx:VX.nx, vxNy:VX.ny, vxNz:VX.nz,
     vxOx:VX.ox, vxOy:VX.oy, vxOz:VX.oz,
     vxDx:VX.dx, vxDy:VX.dy, vxDz:VX.dz,
-    blkCyl:prog.blkCyl||null, tools:toolsMap
+    blkCyl:prog.blkCyl||null, tools:toolsMap, palette:TOOL_CUT_COLORS.length
   };
 
   var _workerOk = false;
@@ -3922,10 +3972,13 @@ function resetState(){
   }
   atcAnim = null;
   if(typeof _advanceCarry!=='undefined') _advanceCarry = 0; // a new run starts on time
+  if(typeof _bpConsumedBlockIndex!=='undefined') _bpConsumedBlockIndex = -1;
+  if(typeof _runToBlockNo!=='undefined') _runToBlockNo = null;
   if(atcArm) atcArm.visible=false;
   if(pendingToolGroup) pendingToolGroup.visible=false;
   pendingToolNum = 0;
   updatePos();
+  if(typeof updateScrubberUI==='function') updateScrubberUI();
 }
 
 function updateATC(dt){
@@ -4096,6 +4149,10 @@ function buildToolMesh(){
   toolGroup.add(new THREE.Mesh(collarGeo, shaftMat));
 }
 
+// Shank/holder contact carried across consecutive feed segments (see vxCut).
+var _cutContact = {tool:0, pending:[], active:0, confirmed:0, touched:false};
+function resetCutContact(){ _cutContact = {tool:0, pending:[], active:0, confirmed:0, touched:false}; }
+
 function commitSeg(sm){
   if(THREE_OK){ bufAppend(sm.rapid?rapidBuf:feedBuf, sm.from, sm.to); }
   // Update M state only from dedicated M segments (len=0.001 and no movement)
@@ -4112,7 +4169,9 @@ function commitSeg(sm){
   if(sm.toolNum && sm.toolNum !== currentToolNum){
     currentSpindleOn = false;
     currentCoolantOn = false;
-    startATC(currentToolNum, sm.toolNum);
+    if(!(typeof _simSeeking!=='undefined' && _simSeeking)){
+      startATC(currentToolNum, sm.toolNum);
+    }
     currentToolNum = sm.toolNum;
     pendingToolNum = 0;
   } else if(sm.toolNum){
@@ -4145,6 +4204,17 @@ function commitSeg(sm){
     _shape = {type:'flat', lcuts:_lcuts};
   }
   var _toolR = (_ct ? _ct.R : TOOL_R) + _drTab;
+  // The tool table fixes LCUTS of a full ball nose to R2 (no input), so there it
+  // says nothing about the flutes and must not raise shank collisions.
+  _shape.lcutsAuto = _shape.type==='ball' && _lcuts <= _ct.R2;
+  var _lcomp = _ct && _ct.L>0 ? _ct.L + (_ct.DL||0) : 0;
+  if(VX && _lcomp>0 && Math.min(sm.from.z,sm.to.z)+_dl+_lcomp<VX.maxZ){
+    // Holder collar as drawn by buildToolMesh, from the gauge length L+DL upwards;
+    // left out when it stays above the stock, which spares a test per cut layer.
+    _shape.lcomp = _lcomp;
+    _shape.holderR = 1.4*(_shape.type==='cone' && _shape.mode!=='drill' ? Math.max(_toolR, _lcuts*Math.tan(_ct.T_ANGLE*Math.PI/360)) : _toolR);
+  }
+  if(sm.rapid || _cutContact.tool!==currentToolNum){ resetCutContact(); _cutContact.tool=currentToolNum; }
   // Check all rapid directions and feed motion with a stopped spindle.
   if(VX && !sm.isMseg && (sm.rapid || !sm.spindleOn)){
     var cellSize=Math.min(VX.dx,VX.dy,VX.dz);
@@ -4163,23 +4233,31 @@ function commitSeg(sm){
   if(VX && !sm.rapid && sm.spindleOn && !sm.isMseg){
     var cellSize=Math.min(VX.dx,VX.dy);
     var steps=Math.max(2, Math.ceil(sm.len/cellSize*1.5));
+    if(sm.threadHand || (_ct && _ct.RCUTS===0)) plungeWarnings(sm, _ct, _toolR, _dl);
+    _cutContact.touched=false;
     for(var si=0;si<=steps;si++){
       var t=si/steps;
       var cx=sm.from.x+(sm.to.x-sm.from.x)*t;
       var cy=sm.from.y+(sm.to.y-sm.from.y)*t;
       var cz=sm.from.z+(sm.to.z-sm.from.z)*t;
-      vxCut(cx, cy, cz + _dl, _toolR, _shape);
+      vxCut(cx, cy, cz + _dl, _toolR, _shape, _cutContact);
+      if(_cutContact.confirmed){
+        toolBodyCollision(_cutContact.confirmed, sm, _shape, cx, cy, cz);
+        _cutContact.confirmed=0;
+      }
     }
+    if(!_cutContact.touched) _cutContact.active=0; // the body is clear of the stock again
   }
 }
 
-// Program rows and their active labels, rebuilt only when the text changes:
-// playback asks for both every frame.
-var _rowsCache = {src:null, rows:[], lbl:[], last:null};
+// Program rows, active labels, and logical block numbers, rebuilt only when
+// the text changes: playback and breakpoints ask for them every frame.
+var _rowsCache = {src:null, rows:[], lbl:[], blockNo:[], last:null};
 function _programRows(){
   var src = codeEl.value;
   if(_rowsCache.src!==src){
-    var rows = src.split('\n'), lbl = [], active = null;
+    var rows = src.split('\n'), lbl = [], blockNo = [], active = null;
+    var model = (typeof analyzeProgramRows === 'function') ? analyzeProgramRows(rows) : null;
     for(var i=0;i<rows.length;i++){
       var u = rows[i].trim().replace(/;.*$/,'').trim().toUpperCase();
       // Expanded CALL LBL body blocks deliberately point at the CALL line so the
@@ -4189,8 +4267,10 @@ function _programRows(){
       if(/^LBL\s+0/.test(u)) active = null;
       else { var m = u.match(/^LBL\s+(\d+)/); if(m) active = m[1]; }
       lbl.push(call ? call[1] : active);
+      var mr = model && model.rows[i];
+      blockNo.push(mr && mr.blockNo !== null ? mr.blockNo : i);
     }
-    _rowsCache = {src:src, rows:rows, lbl:lbl, last:active};
+    _rowsCache = {src:src, rows:rows, lbl:lbl, blockNo:blockNo, last:active};
   }
   return _rowsCache;
 }
@@ -4199,4 +4279,11 @@ function getLblAtLine(srcLine){
   if(!codeEl || typeof srcLine!=='number' || !(srcLine>=0)) return null;
   var c = _programRows();
   return srcLine<c.lbl.length ? c.lbl[srcLine] : c.last;
+}
+
+function getBlockNoAtLine(srcLine){
+  if(!codeEl || typeof srcLine!=='number' || !(srcLine>=0)) return -1;
+  var c = _programRows();
+  if(!c.blockNo.length) return -1;
+  return srcLine<c.blockNo.length ? c.blockNo[srcLine] : c.blockNo[c.blockNo.length-1];
 }

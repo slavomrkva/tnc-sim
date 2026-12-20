@@ -126,7 +126,11 @@ retain their original terms. This does not change the Android repository.
    never re-add `mode='idle'` there. Check horizontal/upward rapid moves too,
    including cycle-marked retracts; stopped-spindle feeds warn instead of
    cutting. Both live and Refine stock removal require segment `spindleOn`.
-   The voxel check is resolution-bound, so
+   Feed contact of the shank (above LCUTS) or holder (above L+DL) with stock
+   follows the same rule and marks the voxels red (`VX.cut` code 254) in live
+   and Refine; vertical plunges with RCUTS=0 and tapping without a pilot hole
+   pin a technology warning that a later collision replaces. All of them go
+   through `latchSimWarning`. The voxel check is resolution-bound, so
    sub-voxel gouges surface only at finer quality — do not "fix" that by
    stopping the sim.
 16. **Validation starts only with simulation:** every program edit, programming

@@ -354,6 +354,7 @@ END PGM PROGRAM MM</textarea>
       <div class="toolbar">
         <span id="staleSimWarning" style="display:none;font-family:var(--mono);font-size:10px;color:#f0a500;padding:0 8px;white-space:nowrap;align-self:center;" data-i18n-html="toolbar.stale">⚠ re-run</span>
         <button class="btn btn-run" id="runBtn" onclick="onRun()" title="Run" data-i18n-title="toolbar.run" data-help="run"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6,4 20,12 6,20"/></svg><span class="btn-label" data-i18n="toolbar.run">Run</span></button>
+        <button class="btn btn-step btn-step-back" id="stepBackBtn" onclick="onStepBack()" disabled title="Step Back" data-i18n-title="toolbar.stepBack" data-help="step-back"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="21,4 11,12 21,20"/><polygon points="12,4 2,12 12,20"/></svg><span class="btn-label" data-i18n="toolbar.stepBack">Back</span></button>
         <button class="btn btn-step" onclick="onStep()" title="Step" data-i18n-title="toolbar.step" data-help="step"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="3,4 13,12 3,20"/><polygon points="12,4 22,12 12,20"/></svg><span class="btn-label" data-i18n="toolbar.step">Step</span></button>
         <button class="btn btn-stop" onclick="onStop()" title="Stop" data-i18n-title="toolbar.stop" data-help="stop"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="4" y="4" width="7" height="16" rx="1"/><rect x="13" y="4" width="7" height="16" rx="1"/></svg><span class="btn-label" data-i18n="toolbar.stop">Stop</span></button>
         <button class="btn btn-reset" onclick="onReset()" title="Reset" data-i18n-title="toolbar.reset" data-help="reset"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg><span class="btn-label" data-i18n="toolbar.reset">Reset</span></button>
@@ -372,15 +373,18 @@ END PGM PROGRAM MM</textarea>
       <div class="view-area">
         <div class="scroll-rail" aria-hidden="true"><span>&#8645;</span></div>
         <div id="view3d"></div>
-        <div id="view2d"><canvas id="sim2d"></canvas></div>
+        <div id="view2d"><canvas id="sim2d"></canvas><div id="v2dCoords" class="v2d-coords" aria-live="off"></div></div>
         <div id="viewTools"></div>
         <div class="view-hint" id="viewHint"></div>
 
         <div id="canvasTopButtons" style="position:absolute;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px;z-index:5;">
           <button id="measureBtn" onclick="toggleMeasure()" data-help="measure" style="font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid var(--border);border-radius:5px;background:rgba(14,16,20,.7);color:var(--text3);cursor:pointer;backdrop-filter:blur(4px);" data-i18n-html="canvas.measure">&#x25CE; Measure</button>
+          <button id="sectionBtn" type="button" onclick="toggleSection()" aria-pressed="false" data-help="section" title="Slice the workpiece with a cross-section plane" data-i18n-title="section.title" style="font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid var(--border);border-radius:5px;background:rgba(14,16,20,.7);color:var(--text3);cursor:pointer;backdrop-filter:blur(4px);" data-i18n-html="canvas.section">&#x25D0; Section</button>
           <button id="refineBtnCanvas" onclick="triggerRefine()" title="Compute high-precision mesh" data-i18n-title="refine.title" style="display:none;font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid rgba(74,158,255,.4);border-radius:5px;background:rgba(14,16,20,.7);color:rgba(74,158,255,.8);cursor:pointer;backdrop-filter:blur(4px);" data-i18n-html="canvas.refine">&#x25C6; Refine</button>
           <button id="pathToggle" onclick="togglePaths()" title="Show/hide toolpath" data-i18n-title="path.title" data-help="path" style="font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid var(--border);border-radius:5px;background:rgba(14,16,20,.7);color:var(--text3);cursor:pointer;backdrop-filter:blur(4px);" data-i18n-html="canvas.path">⛶ Path</button>
           <button id="stockToggle" onclick="toggleStockVisibility()" title="Hide workpiece and show only the toolpath" data-i18n-title="blkform.title" style="font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid var(--border);border-radius:5px;background:rgba(14,16,20,.7);color:var(--text3);cursor:pointer;backdrop-filter:blur(4px);">BLKFORM OFF</button>
+          <button id="nominalToggle" onclick="toggleNominal2d()" aria-pressed="true" title="Show/hide programmed nominal contour (RL/RR)" data-i18n-title="view2d.nominalTitle" data-i18n-html="view2d.nominal" style="display:none;font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid var(--border);border-radius:5px;background:rgba(14,16,20,.7);color:var(--text3);cursor:pointer;backdrop-filter:blur(4px);">&#x25CC; Nominal</button>
+          <button id="fit2dBtn" onclick="reset2dView()" title="Reset 2D zoom and pan (double-click)" data-i18n-title="view2d.fitTitle" data-i18n-html="view2d.fit" style="display:none;font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid var(--border);border-radius:5px;background:rgba(14,16,20,.7);color:var(--text3);cursor:pointer;backdrop-filter:blur(4px);">&#x229E; Fit</button>
         </div>
         <div id="simInfoPanel" style="position:absolute;top:38px;left:10px;font-family:var(--mono);font-size:10px;color:var(--text3);line-height:1.9;display:none;pointer-events:none;"></div>
         <div id="toolLegend" style="position:absolute;bottom:36px;left:10px;font-family:var(--mono);font-size:10px;background:rgba(14,16,20,.75);border:1px solid var(--border);border-radius:6px;padding:8px 12px;display:none;pointer-events:none;backdrop-filter:blur(4px);max-width:200px;"></div>
@@ -389,6 +393,32 @@ END PGM PROGRAM MM</textarea>
           <span id="refineIndicatorText" data-i18n="refine.indicator">Refining mesh&hellip;</span>
         </div>
         <div id="measureOverlay" style="position:absolute;top:48px;right:10px;z-index:6;background:rgba(14,16,20,.85);border:1px solid var(--border);border-radius:6px;padding:8px 12px;font-family:var(--mono);font-size:11px;color:var(--text2);display:none;min-width:180px;max-width:calc(100% - 20px);"></div>
+        <div id="sectionPanel" style="display:none;">
+          <div class="sec-row">
+            <button type="button" class="active" data-section-axis="x" aria-pressed="true" onclick="setSectionAxis('x')">X</button>
+            <button type="button" data-section-axis="y" aria-pressed="false" onclick="setSectionAxis('y')">Y</button>
+            <button type="button" data-section-axis="z" aria-pressed="false" onclick="setSectionAxis('z')">Z</button>
+            <button type="button" id="sectionFlipBtn" aria-pressed="false" onclick="flipSection()" title="Flip kept side" data-i18n-title="section.flipTitle" data-i18n="section.flip">Flip</button>
+          </div>
+          <div class="sec-row">
+            <input id="sectionSlider" type="range" min="-50" max="50" step="0.1" value="0" oninput="setSectionPos(this.value)">
+            <span id="sectionValue">0.0 mm</span>
+          </div>
+        </div>
+        <div id="viewBar" data-help="view-presets">
+          <button type="button" onclick="setViewPreset('top')" title="Top view (+Z)" data-i18n-title="view3d.topTitle" data-i18n="view3d.top">TOP</button>
+          <button type="button" onclick="setViewPreset('front')" title="Front view (-Y)" data-i18n-title="view3d.frontTitle" data-i18n="view3d.front">FRONT</button>
+          <button type="button" onclick="setViewPreset('right')" title="Right view (+X)" data-i18n-title="view3d.rightTitle" data-i18n="view3d.right">RIGHT</button>
+          <button type="button" onclick="setViewPreset('iso')" title="Isometric view" data-i18n-title="view3d.isoTitle">ISO</button>
+          <span class="vbar-sep" aria-hidden="true"></span>
+          <button type="button" id="projToggle" aria-pressed="false" onclick="toggleProjection()" title="Switch between perspective and orthographic projection" data-i18n-title="view3d.projTitle" data-i18n="view3d.persp">Persp</button>
+        </div>
+      </div>
+      <div class="scrubber-bar" id="scrubberBar">
+        <span class="scrub-lbl" id="scrubberBlock">Block 0 / 0</span>
+        <input type="range" id="simScrubber" class="scrub-range" min="0" max="0" value="0" step="1" oninput="onScrubBlock(this.value)" onchange="onScrubBlock(this.value,true)" aria-label="Simulation timeline" data-i18n-aria="sim.timeline">
+        <span class="scrub-time" id="scrubberTime">0s / 0s</span>
+        <button type="button" id="runToCursorBtn" class="scrub-btn" onclick="onRunToCursor()" title="Run to cursor (F4)" data-i18n-title="toolbar.runToCursorTitle" data-i18n="toolbar.runToCursor">To cursor</button>
       </div>
       <div class="status-bar">
         <span class="status-dot" id="statusDot"></span>

@@ -192,13 +192,13 @@ function renderToolForm(num, overrides){
         // No formula link to R/T-ANGLE, no validation needed.
         var _lcVal3 = (_lcDef!==undefined && _lcDef!==null && _lcDef!=='') ? _lcDef : (isNew?(_r*2*6):t.LCUTS);
         return field('LCUTS', 'LCUTS — Cutting/flute height (mm)', _lcVal3, 'number',
-          'Real cutting-edge (flute) length along the tool axis — how deep this drill/reamer can cut. Typical rule of thumb: ~6\u00d7 diameter for a standard drill (e.g. \u00d88 mm \u2192 ~48 mm). Purely informational — no link to R or T-ANGLE.', '0.1');
+          'Real cutting-edge (flute) length along the tool axis — how deep this drill/reamer can cut. Typical rule of thumb: ~6\u00d7 diameter for a standard drill (e.g. \u00d88 mm \u2192 ~48 mm). Above it the shank does not cut: contact with stock is reported as a collision.', '0.1');
       } else if(_r2>0 && _r2>=_r){
         // ball nose: show R2, read-only
         return '<div class="tool-field"><label>LCUTS — Tooth length</label><span style="font-family:var(--mono);font-size:12px;color:var(--text2);">'+_r2+' mm <span style="color:var(--text3);font-size:10px;">(auto: ball radius)</span></span></div>';
       } else {
         var _lcVal2 = (_lcDef!==undefined && _lcDef!==null && _lcDef!=='') ? _lcDef : (isNew?25:t.LCUTS);
-        return field('LCUTS', 'LCUTS — Tooth length', _lcVal2, 'number', 'Cutting edge length along tool axis. Used in Cycle 22 (pocket roughing)', '0.1');
+        return field('LCUTS', 'LCUTS — Tooth length', _lcVal2, 'number', 'Cutting edge length along tool axis. Above it the shank does not cut: contact with stock is reported as a collision', '0.1');
       }
     })()
     +field('ANGLE',   'ANGLE — Max ramp angle (°)',    fv('ANGLE',3),        'number', 'Maximum helical plunge angle; Cycle 208 limits Q334 to this tool value when it is greater than 0.', '0.1', 0, 90)

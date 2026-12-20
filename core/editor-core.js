@@ -91,11 +91,60 @@ function changeSpeed(d){
   speedValEl.textContent = SPEEDS[speedIdx].toFixed(SPEEDS[speedIdx]<1?2:1) + '\u00D7';
 }
 
+// ---------- Breakpoints (logical block numbers, 0-based matching gutter) ----------
+var _breakpoints = new Set();
+
+function hasBreakpoint(blockNo){
+  return typeof blockNo === 'number' && _breakpoints.has(blockNo);
+}
+
+function toggleBreakpoint(blockNo){
+  blockNo = parseInt(blockNo, 10);
+  if(isNaN(blockNo) || blockNo < 0) return false;
+  if(_breakpoints.has(blockNo)) _breakpoints.delete(blockNo);
+  else _breakpoints.add(blockNo);
+  if(typeof updateLineNums === 'function') updateLineNums();
+  return _breakpoints.has(blockNo);
+}
+
+function clearBreakpoints(){
+  if(_breakpoints.size === 0) return;
+  _breakpoints.clear();
+  if(typeof updateLineNums === 'function') updateLineNums();
+}
+
+function getBreakpoints(){
+  return Array.from(_breakpoints).sort(function(a, b){ return a - b; });
+}
+
+function _shiftBreakpointsAfterEdit(pivotBlockNo, delta, removedBlockNo){
+  if(_breakpoints.size === 0) return;
+  var next = new Set();
+  _breakpoints.forEach(function(bn){
+    if(removedBlockNo !== undefined && bn === removedBlockNo) return;
+    if(bn >= pivotBlockNo){
+      var shifted = bn + delta;
+      if(shifted >= 0) next.add(shifted);
+    } else {
+      next.add(bn);
+    }
+  });
+  _breakpoints = next;
+}
+
+function _pruneBreakpoints(blockCount){
+  if(_breakpoints.size === 0) return;
+  _breakpoints.forEach(function(bn){
+    if(bn < 0 || bn >= blockCount) _breakpoints.delete(bn);
+  });
+}
+
 function loadDemo(idx){
   idx = parseInt(idx);
   if(isNaN(idx) || idx < 0 || idx >= DEMO_PROGRAMS.length) return;
   var demo = DEMO_PROGRAMS[idx];
   _undoPush();
+  _breakpoints.clear();
   codeEl.value = demo.code;
   syncEditorSelection(0,0);
   _currentDemoIdx = idx;
@@ -223,6 +272,7 @@ function editorReset(){
   _editorConfirm('Reset to default program?', function(){
     _endAllEditorInput();
     _undoPush();
+    _breakpoints.clear();
     codeEl.value = DEFAULT_CODE;
     syncEditorSelection(0,0);
     _currentDemoIdx = 0; // DEFAULT_CODE is the "Complete Part" demo's code
@@ -235,6 +285,7 @@ function editorReset(){
 function editorClear(){
   if(!codeEl) return;
   _undoPush();
+  _breakpoints.clear();
   // Keep BEGIN PGM and END PGM so validator stays happy
   var m = codeEl.value.match(/^(BEGIN PGM[^\n]*)/m);
   var m2 = codeEl.value.match(/(END PGM[^\n]*)$/m);
@@ -327,6 +378,7 @@ function syncEditorSelection(start,end){
   try{ codeEl.setSelectionRange(start,end); }catch(e){}
   lastSel={start:start,end:end};
   _selectedLine=_programLineIndexAt(codeEl.value,start);
+  if(typeof curView!=='undefined' && curView==='2d' && typeof draw2dFull==='function') draw2dFull();
 }
 
 function planProgramBlockInsertion(value,start,end,text,mode){
@@ -415,10 +467,20 @@ function insertProgramBlock(text,position,selectionEnd,options){
   if(typeof learnLockCaret === 'function' && learnLockCaret(position,selectionEnd)){
     position=codeEl.selectionStart; selectionEnd=codeEl.selectionEnd;
   }
+  var beforeModel = _breakpoints.size ? analyzeProgramRows(codeEl.value.split('\n')) : null;
   var plan=planProgramBlockInsertion(codeEl.value,position,selectionEnd,text,options.mode||'command');
   if(plan.changed){
     _undoPush();
     codeEl.value=plan.value;
+    if(beforeModel && _breakpoints.size){
+      var afterModel = analyzeProgramRows(codeEl.value.split('\n'));
+      var delta = afterModel.blocks.length - beforeModel.blocks.length;
+      if(delta !== 0){
+        var insertedRow = afterModel.rows[plan.insertLine];
+        var pivot = insertedRow && insertedRow.blockNo !== null ? insertedRow.blockNo : 0;
+        _shiftBreakpointsAfterEdit(pivot, delta);
+      }
+    }
     var selStart=options.selectFirstLine?plan.insertStart:plan.caret;
     var selEnd=options.selectFirstLine?plan.firstLineEnd:selStart;
     syncEditorSelection(selStart,selEnd);
@@ -733,6 +795,7 @@ function updateSelectedLine(){
     if(selectedBlock!==null && model.rows[i] && model.rows[i].blockIndex===selectedBlock) divs[i].classList.add('selected');
     else divs[i].classList.remove('selected');
   }
+  if(typeof curView!=='undefined' && curView==='2d' && typeof draw2dFull==='function') draw2dFull();
 }
 
 function syncScrollToLineNums(){
@@ -755,6 +818,7 @@ function deleteLineN(n,confirmed){
   _undoPush();
   var deleteFrom=block.anchor,deleteTo=block.end;
   lines.splice(deleteFrom, deleteTo - deleteFrom + 1);
+  _shiftBreakpointsAfterEdit(block.blockNo + 1, -1, block.blockNo);
   codeEl.value=lines.join('\n');
   var newPos=lines.slice(0,deleteFrom).join('\n').length;
   if(deleteFrom > 0) newPos++;
@@ -775,6 +839,7 @@ function onImportFile(e){
   reader.onload = function(ev){
     try{
       _undoPush();
+      _breakpoints.clear();
       // Real Heidenhain .H exports prefix every block with its block number
       // (e.g. "12 TOOL CALL 5 ..."). Our gutter regenerates that numbering
       // itself (computeBlockNumbers) and the validator/3D engine expect

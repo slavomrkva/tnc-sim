@@ -2,6 +2,8 @@
 // The live cutter, collision check, live mesher and Refine worker were rewritten
 // for speed (v1.013). Their output must stay bit-identical: GOLDEN was produced
 // by running this file against the v1.012 sources (VOXEL_ROOT=<checkout> PRINT=1).
+// Stock removed by the shank got its own code 254 (red) later; it was 255 (stock
+// color) in v1.012, so it is folded back here to keep comparing against GOLDEN.
 const assert=require('assert'),fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto');
 const root=process.env.VOXEL_ROOT||path.resolve(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');
@@ -39,7 +41,7 @@ for(let it=0;it<18;it++){
  const out=refine({type:'refine',min,max,nx,ny,nz,dx:30/60,dy:26/52,dz:18/36,subArr,vxCut:vxCut.buffer,vxNx:11,vxNy:9,vxNz:7,
   vxOx:0,vxOy:0,vxOz:-18,vxDx:3,vxDy:3.25,vxDz:3,blkCyl:it%4===3?{cx:15,cy:13,r:13}:null,tools});
  assert.ok(out.verts.byteLength>0&&out.verts.byteLength===out.norms.byteLength&&out.verts.byteLength===out.colors.byteLength*9);
- workerParts.push(out.verts,out.norms,out.colors);
+ workerParts.push(out.verts,out.norms,new Int32Array(out.colors).map(v=>v===254?255:v));
 }
 
 // ── Live cutter, collision check and mesher ──
@@ -47,6 +49,7 @@ const c=vm.createContext({console,performance,currentToolNum:1,blockEdges:null,b
  TOOL_CUT_COLORS:[[.9,.2,.1],[.1,.7,.9],[.3,.4,.5]],_stockRGB:()=>[.61,.62,.65],
  THREE:{BufferAttribute:class{constructor(a,n){this.array=a;this.itemSize=n;}},BufferGeometry:class{constructor(){this.attributes={};}setAttribute(n,a){this.attributes[n]=a;}}}});
 vm.runInContext(table('MC_EDGE_TABLE')+table('MC_TRI_TABLE'),c);vm.runInContext(read('core/voxel-cutting.js'),c);
+c.VX_COLLISION_RGB=c._stockRGB();
 const cutParts=[],meshParts=[],collisions=[];
 shapes.forEach(shape=>{
  const nx=50,ny=44,nz=30,grid=new Uint8Array(nx*ny*nz),cut=new Uint8Array(nx*ny*nz);
@@ -58,7 +61,7 @@ shapes.forEach(shape=>{
   c.vxCut(x,y,z,R,shape);
   for(let k=0;k<8;k++) collisions.push(c.vxCollides(-12+rnd()*34,-22+rnd()*30,-rnd()*19+1,.3+rnd()*3,shape)?1:0);
  }
- cutParts.push(grid,cut);
+ cutParts.push(grid,cut.map(v=>v===254?255:v));
  const g=c.vxBuildGeometryRange(0,nx-1,0,ny-1),part=c.vxBuildGeometryRange(32,nx-1,0,32);
  [g,part].forEach(q=>['position','normal','color'].forEach(n=>meshParts.push(q.attributes[n].array)));
 });

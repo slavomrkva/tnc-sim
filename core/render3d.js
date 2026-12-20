@@ -29,6 +29,394 @@ function _applyGridTheme(grid){
   attr.needsUpdate = true;
 }
 
+// ── 3D cross-section & camera projection/presets (M4) ───────────────────
+var SECTION = { on:false, axis:'x', pos:0, flip:false, plane:null };
+var _sectionUniforms = { uSectionOn:{value:0}, uSectionColor:null };
+var _sectionPlanes = [null];
+var _perspCam = null, _orthoCam = null, _viewDist = 200, _orthoHalfH = 100;
+var _edges3dPlane = null;
+
+function _sectionNormalSign(){
+  // Default ISO sits at +X, -Y, +Z, so keep the opposite half on each axis.
+  var s = SECTION.axis === 'y' ? 1 : -1;
+  return SECTION.flip ? -s : s;
+}
+
+function sectionPlane(){
+  var s = _sectionNormalSign();
+  var nx = SECTION.axis === 'x' ? s : 0;
+  var ny = SECTION.axis === 'y' ? s : 0;
+  var nz = SECTION.axis === 'z' ? s : 0;
+  var c = -s * SECTION.pos;
+  if(!SECTION.plane && typeof THREE !== 'undefined' && THREE && THREE.Plane){
+    SECTION.plane = new THREE.Plane();
+  }
+  if(SECTION.plane){
+    SECTION.plane.normal.set(nx, ny, nz);
+    SECTION.plane.constant = c;
+    return SECTION.plane;
+  }
+  return { normal:{x:nx, y:ny, z:nz}, constant:c };
+}
+
+function sectionKeeps(pt){
+  if(!SECTION.on || !pt) return true;
+  var pl = sectionPlane();
+  return pl.normal.x * pt.x + pl.normal.y * pt.y + pl.normal.z * pt.z + pl.constant >= -1e-6;
+}
+
+function _sectionBounds(axis){
+  var a = axis || SECTION.axis || 'x';
+  if(typeof prog !== 'undefined' && prog && prog.blkMin && prog.blkMax){
+    var mn = prog.blkMin[a], mx = prog.blkMax[a];
+    if(typeof mn === 'number' && typeof mx === 'number' && isFinite(mn) && isFinite(mx)){
+      return mn <= mx ? { min:mn, max:mx } : { min:mx, max:mn };
+    }
+  }
+  return { min:-50, max:50 };
+}
+
+function _sectionMid(axis){
+  var b = _sectionBounds(axis);
+  return Math.round(((b.min + b.max) / 2) * 10) / 10;
+}
+
+function _sectionUpdateUI(){
+  if(typeof document === 'undefined' || !document || !document.getElementById) return;
+  var btn = document.getElementById('sectionBtn');
+  if(btn){
+    btn.style.borderColor = SECTION.on ? 'var(--accent)' : 'var(--border)';
+    btn.style.color       = SECTION.on ? 'var(--accent)' : 'var(--text3)';
+    if(btn.setAttribute) btn.setAttribute('aria-pressed', String(SECTION.on));
+  }
+  var panel = document.getElementById('sectionPanel');
+  var in3d = (typeof curView === 'undefined' || curView === '3d');
+  if(panel){
+    panel.style.display = (SECTION.on && in3d) ? '' : 'none';
+    if(panel.querySelectorAll){
+      var axBtns = panel.querySelectorAll('[data-section-axis]');
+      for(var i=0; i<axBtns.length; i++){
+        var isCur = axBtns[i].getAttribute('data-section-axis') === SECTION.axis;
+        axBtns[i].classList.toggle('active', isCur);
+        axBtns[i].setAttribute('aria-pressed', String(isCur));
+      }
+    }
+  }
+  var b = _sectionBounds(SECTION.axis);
+  var slider = document.getElementById('sectionSlider');
+  if(slider){
+    slider.min = String(b.min);
+    slider.max = String(b.max);
+    slider.step = '0.1';
+    slider.value = String(SECTION.pos);
+  }
+  var valEl = document.getElementById('sectionValue');
+  if(valEl) valEl.textContent = SECTION.pos.toFixed(1) + ' mm';
+  var flipBtn = document.getElementById('sectionFlipBtn');
+  if(flipBtn){
+    if(flipBtn.classList) flipBtn.classList.toggle('active', !!SECTION.flip);
+    if(flipBtn.setAttribute) flipBtn.setAttribute('aria-pressed', String(!!SECTION.flip));
+  }
+}
+
+function _sectionRepaint(){
+  if(typeof THREE_OK !== 'undefined' && THREE_OK && renderer && scene && camera) render3dFrame();
+}
+
+function toggleSection(){
+  if(!SECTION.on){
+    if(typeof prog !== 'undefined' && prog && prog.hasStock === false) return;
+    if(typeof stockVisible !== 'undefined' && !stockVisible) return;
+    if(!SECTION._hasPos){
+      SECTION.pos = _sectionMid(SECTION.axis);
+      SECTION._hasPos = true;
+    }
+  }
+  SECTION.on = !SECTION.on;
+  _sectionUpdateUI();
+  _sectionRepaint();
+}
+
+function setSectionAxis(axis){
+  if(axis !== 'x' && axis !== 'y' && axis !== 'z') return;
+  SECTION.axis = axis;
+  SECTION.pos = _sectionMid(axis);
+  SECTION._hasPos = true;
+  _sectionUpdateUI();
+  _sectionRepaint();
+}
+
+function setSectionPos(value){
+  var v = parseFloat(value);
+  if(isNaN(v)) return;
+  if(typeof prog !== 'undefined' && prog && prog.blkMin && prog.blkMax){
+    var b = _sectionBounds(SECTION.axis);
+    if(v < b.min) v = b.min;
+    if(v > b.max) v = b.max;
+  }
+  SECTION.pos = v;
+  SECTION._hasPos = true;
+  _sectionUpdateUI();
+  _sectionRepaint();
+}
+
+function flipSection(){
+  SECTION.flip = !SECTION.flip;
+  _sectionUpdateUI();
+  _sectionRepaint();
+}
+
+function _sectionHookMaterial(mat, isVoxel){
+  if(!mat) return;
+  if(!_sectionUniforms.uSectionColor && typeof THREE !== 'undefined' && THREE && THREE.Color){
+    _sectionUniforms.uSectionColor = { value: new THREE.Color(0x7f8ea3) };
+  }
+  if(!mat._sectionHooked){
+    mat._sectionHooked = true;
+    // Voxel meshes have reversed winding (gl_FrontFacing is inside); blockMesh is normal.
+    mat._sectionInsideUniform = { value: isVoxel ? 1.0 : -1.0 };
+    if(!isVoxel && typeof THREE !== 'undefined' && THREE && THREE.DoubleSide !== undefined){
+      mat.side = THREE.DoubleSide;
+    }
+    mat.customProgramCacheKey = function(){ return 'tnc_section_lambert'; };
+    mat.onBeforeCompile = function(shader){
+      shader.uniforms.uSectionOn = _sectionUniforms.uSectionOn;
+      shader.uniforms.uSectionColor = _sectionUniforms.uSectionColor;
+      shader.uniforms.uSectionInside = mat._sectionInsideUniform;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>',
+          '#include <common>\nuniform float uSectionOn;\nuniform float uSectionInside;\nuniform vec3 uSectionColor;')
+        .replace('#include <dithering_fragment>',
+          '#include <dithering_fragment>\nif(uSectionOn > 0.5 && (uSectionInside > 0.0 ? gl_FrontFacing : !gl_FrontFacing)){ gl_FragColor = vec4(uSectionColor, 1.0); }');
+    };
+  }
+}
+
+function _sectionSync(){
+  if(typeof renderer !== 'undefined' && renderer && SECTION.on){
+    renderer.localClippingEnabled = true;
+  }
+  _sectionUniforms.uSectionOn.value = SECTION.on ? 1.0 : 0.0;
+  // The cut face keeps the depth of the far wall, so the table grid just below
+  // the stock would shine through it. Paint the grid first and without depth.
+  var grid = (typeof scene !== 'undefined' && scene && scene.userData) ? scene.userData.grid : null;
+  if(grid && grid.material){
+    grid.renderOrder = SECTION.on ? -1 : 0;
+    grid.material.depthWrite = !SECTION.on;
+  }
+  var planes = null;
+  if(SECTION.on){
+    _sectionPlanes[0] = sectionPlane();
+    planes = _sectionPlanes;
+  }
+  if(typeof VX !== 'undefined' && VX){
+    if(VX.material){
+      _sectionHookMaterial(VX.material, true);
+      VX.material.clippingPlanes = planes;
+    }
+    if(VX.mesh && VX.mesh.material){
+      _sectionHookMaterial(VX.mesh.material, true);
+      VX.mesh.material.clippingPlanes = planes;
+    }
+  }
+  if(typeof blockMesh !== 'undefined' && blockMesh && blockMesh.material){
+    _sectionHookMaterial(blockMesh.material, false);
+    blockMesh.material.clippingPlanes = planes;
+  }
+  if(typeof blockEdges !== 'undefined' && blockEdges){
+    if(blockEdges.material){
+      blockEdges.material.clippingPlanes = planes;
+    } else if(blockEdges.children){
+      for(var i=0; i<blockEdges.children.length; i++){
+        if(blockEdges.children[i].material) blockEdges.children[i].material.clippingPlanes = planes;
+      }
+    }
+  }
+}
+
+function _cameraAspect(){
+  if(typeof view3dEl !== 'undefined' && view3dEl && view3dEl.clientWidth && view3dEl.clientHeight){
+    return view3dEl.clientWidth / view3dEl.clientHeight;
+  }
+  if(_perspCam && _perspCam.aspect > 0) return _perspCam.aspect;
+  if(typeof camera !== 'undefined' && camera && camera.aspect > 0) return camera.aspect;
+  return 1;
+}
+
+function _updateCamerasAspect(aspect){
+  if(!(aspect > 0)) aspect = 1;
+  if(_perspCam){
+    _perspCam.aspect = aspect;
+    _perspCam.updateProjectionMatrix();
+  }
+  if(_orthoCam){
+    var hh = _orthoHalfH > 0 ? _orthoHalfH : 100;
+    _orthoCam.left = -hh * aspect;
+    _orthoCam.right = hh * aspect;
+    _orthoCam.top = hh;
+    _orthoCam.bottom = -hh;
+    _orthoCam.updateProjectionMatrix();
+  }
+  if(typeof camera !== 'undefined' && camera && camera !== _perspCam && camera !== _orthoCam){
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+  }
+}
+
+function _updateProjToggleUI(){
+  if(typeof document === 'undefined' || !document || !document.getElementById) return;
+  var btn = document.getElementById('projToggle');
+  if(!btn) return;
+  var isOrtho = !!(typeof camera !== 'undefined' && camera && camera.isOrthographicCamera);
+  btn.textContent = isOrtho
+    ? (typeof _simTr === 'function' ? _simTr('view3d.ortho', 'Ortho') : 'Ortho')
+    : (typeof _simTr === 'function' ? _simTr('view3d.persp', 'Persp') : 'Persp');
+  if(btn.classList) btn.classList.toggle('active', isOrtho);
+  if(btn.setAttribute) btn.setAttribute('aria-pressed', String(isOrtho));
+}
+
+function _ensureCameraPair(){
+  if(typeof camera !== 'undefined' && camera){
+    if(camera.isPerspectiveCamera && !_perspCam) _perspCam = camera;
+    if(camera.isOrthographicCamera && !_orthoCam) _orthoCam = camera;
+  }
+  if(typeof THREE === 'undefined' || !THREE) return;
+  if(!_perspCam && typeof THREE.PerspectiveCamera === 'function'){
+    _perspCam = new THREE.PerspectiveCamera(45, _cameraAspect(), 0.1, 5000);
+    _perspCam.up.set(0, 0, 1);
+  }
+  if(!_orthoCam && typeof THREE.OrthographicCamera === 'function'){
+    var asp = _cameraAspect(), hh = _orthoHalfH > 0 ? _orthoHalfH : 100;
+    _orthoCam = new THREE.OrthographicCamera(-hh * asp, hh * asp, hh, -hh, 0.1, 5000);
+    _orthoCam.up.set(0, 0, 1);
+  }
+}
+
+function setViewPreset(name){
+  if(typeof camera === 'undefined' || !camera) return;
+  _ensureCameraPair();
+  var mn, mx;
+  if(typeof prog !== 'undefined' && prog && (prog.viewMin || prog.blkMin) && (prog.viewMax || prog.blkMax)){
+    mn = prog.viewMin || prog.blkMin;
+    mx = prog.viewMax || prog.blkMax;
+  } else {
+    mn = {x:-50, y:-50, z:-20};
+    mx = {x:50, y:50, z:0};
+  }
+  var w = mx.x - mn.x, d = mx.y - mn.y, h = mx.z - mn.z;
+  var cx = mn.x + w / 2, cy = mn.y + d / 2, cz = mn.z + h / 2;
+  var dist = Math.max(w, d, h) * 1.9 + 60;
+  _viewDist = dist;
+  var fov = (_perspCam && _perspCam.fov) ? _perspCam.fov : (camera.fov || 45);
+  var tanHalf = Math.tan(fov * Math.PI / 360);
+  var aspect = _cameraAspect();
+
+  // Flush OrbitControls damping momentum before placing the camera.
+  var hadDamp = false;
+  if(typeof controls !== 'undefined' && controls){
+    hadDamp = controls.enableDamping;
+    controls.enableDamping = false;
+    controls.update();
+  }
+
+  var px, py, pz, dUse, fitHalfH;
+  if(name === 'top' || name === 'front' || name === 'right'){
+    var spanX = name === 'right' ? d : w;
+    var spanY = name === 'top' ? d : h;
+    var spanZ = name === 'top' ? h : (name === 'front' ? d : w);
+    fitHalfH = Math.max(10, Math.max(spanY * 0.5, (spanX * 0.5) / aspect) * 1.35);
+    var fitDist = fitHalfH / tanHalf + spanZ * 0.5;
+    dUse = camera.isOrthographicCamera ? Math.max(fitDist, dist) : fitDist;
+    if(name === 'top'){
+      // Slight -Y offset avoids the Z+ pole singularity so X+ is right and Y+ is up.
+      px = cx; py = cy - dUse * 1e-4; pz = cz + dUse;
+    } else if(name === 'front'){
+      px = cx; py = cy - dUse; pz = cz;
+    } else {
+      px = cx + dUse; py = cy; pz = cz;
+    }
+  } else {
+    dUse = Math.sqrt(0.8*0.8 + 1 + 0.7*0.7) * dist;
+    fitHalfH = dUse * tanHalf;
+    px = cx + dist * 0.8; py = cy - dist; pz = cz + dist * 0.7;
+  }
+
+  if(typeof controls !== 'undefined' && controls) controls.target.set(cx, cy, cz);
+  camera.up.set(0, 0, 1);
+  camera.position.set(px, py, pz);
+  camera.zoom = 1;
+  if(_perspCam) _perspCam.zoom = 1;
+  if(_orthoCam) _orthoCam.zoom = 1;
+  _orthoHalfH = camera.isOrthographicCamera ? fitHalfH : (dUse * tanHalf);
+  var farVal = Math.max(5000, dist * 4, dUse * 4);
+  if(_perspCam) _perspCam.far = farVal;
+  if(_orthoCam){ _orthoCam.near = 0.1; _orthoCam.far = farVal; }
+  camera.far = farVal;
+  _updateCamerasAspect(aspect);
+  camera.lookAt(cx, cy, cz);
+  if(typeof controls !== 'undefined' && controls){
+    controls.update();
+    controls.enableDamping = hadDamp;
+  }
+  camera.updateMatrixWorld();
+  _sectionRepaint();
+}
+
+function toggleProjection(){
+  if(typeof camera === 'undefined' || !camera) return;
+  _ensureCameraPair();
+  if(!_perspCam || !_orthoCam) return;
+
+  var hadDamp = false;
+  if(typeof controls !== 'undefined' && controls){
+    hadDamp = controls.enableDamping;
+    controls.enableDamping = false;
+    controls.update();
+  }
+  var target = (typeof controls !== 'undefined' && controls && controls.target)
+    ? controls.target
+    : new THREE.Vector3(0, 0, 0);
+  var offset = camera.position.clone().sub(target);
+  var curDist = offset.length();
+  if(curDist < 1e-6){ offset.set(0, -1, 0); curDist = 1; }
+  offset.divideScalar(curDist);
+
+  var fov = _perspCam.fov || 45;
+  var tanHalf = Math.tan(fov * Math.PI / 360);
+  var aspect = _cameraAspect();
+
+  if(camera.isPerspectiveCamera){
+    var eqHalfH = curDist * tanHalf / (camera.zoom || 1);
+    _orthoHalfH = eqHalfH;
+    var orthoDist = Math.max(curDist, _viewDist || curDist);
+    _orthoCam.up.set(0, 0, 1);
+    _orthoCam.position.copy(target).addScaledVector(offset, orthoDist);
+    _orthoCam.zoom = 1;
+    _orthoCam.near = 0.1;
+    _orthoCam.far = Math.max(_perspCam.far || 5000, orthoDist * 4);
+    camera = _orthoCam;
+  } else {
+    var curHalfH = ((camera.top - camera.bottom) * 0.5) / (camera.zoom || 1);
+    var perspDist = Math.max(0.5, curHalfH / tanHalf);
+    _perspCam.up.set(0, 0, 1);
+    _perspCam.position.copy(target).addScaledVector(offset, perspDist);
+    _perspCam.zoom = 1;
+    _perspCam.far = Math.max(5000, _viewDist * 4, perspDist * 4);
+    camera = _perspCam;
+  }
+
+  if(typeof controls !== 'undefined' && controls) controls.object = camera;
+  _updateCamerasAspect(aspect);
+  camera.lookAt(target);
+  if(typeof controls !== 'undefined' && controls){
+    controls.update();
+    controls.enableDamping = hadDamp;
+  }
+  camera.updateMatrixWorld();
+  _updateProjToggleUI();
+  _sectionRepaint();
+}
+
 // ── Edge lines (GitHub #50) ─────────────────────────────────────────────
 // Dark, smooth lines at silhouettes, depth steps and sharp creases of solid
 // meshes. They are found in screen space, not from mesh edges: the voxel mesh
@@ -94,26 +482,50 @@ function _edges3dInit(){
   EDGES3D.rt = _edges3dTarget(true);
   EDGES3D.rtMask = _edges3dTarget(false);
   EDGES3D.ndMat = new THREE.ShaderMaterial({
-    uniforms:{ uNear:{value:0.1}, uLogRange:{value:1} },
+    uniforms:{
+      uNear:{value:0.1}, uLogRange:{value:1},
+      uSecOn:{value:0}, uSecInside:{value:1}, uOrtho:{value:0},
+      uSecPlane:{value:new THREE.Vector4(0, 0, 1, 0)}
+    },
     vertexShader:[
       'varying vec3 vN;',
-      'varying float vZ;',
+      'varying vec3 vPos;',
       'void main(){',
       '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
       '  vN = normalMatrix * normal;',
-      '  vZ = -mv.z;',
+      '  vPos = mv.xyz;',
       '  gl_Position = projectionMatrix * mv;',
       '}'
     ].join('\n'),
     fragmentShader:[
       'uniform float uNear;',
       'uniform float uLogRange;',
+      'uniform float uSecOn;',
+      'uniform float uSecInside;',
+      'uniform float uOrtho;',
+      'uniform vec4 uSecPlane;',
       'varying vec3 vN;',
-      'varying float vZ;',
+      'varying vec3 vPos;',
       'void main(){',
+      '  if(uSecOn > 0.5 && dot(uSecPlane.xyz, vPos) + uSecPlane.w < 0.0) discard;',
       '  vec3 n = normalize(vN);',
       '  if(!gl_FrontFacing) n = -n;',
-      '  float d = floor(clamp(log(max(vZ, uNear) / uNear) / uLogRange, 0.0, 1.0) * 65535.0);',
+      '  float z = -vPos.z;',
+      '  if(uSecOn > 0.5 && (uSecInside > 0.0 ? gl_FrontFacing : !gl_FrontFacing)){',
+      '    n = -normalize(uSecPlane.xyz);',
+      '    if(n.z < 0.0) n = -n;',
+      '    if(uOrtho > 0.5){',
+      '      if(abs(uSecPlane.z) > 1e-6){',
+      '        z = min(z, (uSecPlane.x * vPos.x + uSecPlane.y * vPos.y + uSecPlane.w) / uSecPlane.z);',
+      '      }',
+      '    } else {',
+      '      float denom = dot(uSecPlane.xyz, vPos);',
+      '      if(abs(denom) > 1e-6){',
+      '        z = clamp(-uSecPlane.w / denom, 0.0, 1.0) * (-vPos.z);',
+      '      }',
+      '    }',
+      '  }',
+      '  float d = floor(clamp(log(max(z, uNear) / uNear) / uLogRange, 0.0, 1.0) * 65535.0);',
       '  float hi = floor(d / 256.0);',
       '  gl_FragColor = vec4(n.xy * 0.5 + 0.5, hi / 255.0, (d - hi * 256.0) / 255.0);',
       '}'
@@ -123,14 +535,14 @@ function _edges3dInit(){
   EDGES3D.maskMat = new THREE.ShaderMaterial({
     uniforms:{
       tND:{value:EDGES3D.rt.texture}, uTexel:{value:new THREE.Vector2(1, 1)},
-      uNear:{value:0.1}, uLogRange:{value:1}, uPx:{value:1}, uVoxelFocal:{value:0},
+      uNear:{value:0.1}, uLogRange:{value:1}, uPx:{value:1}, uVoxelFocal:{value:0}, uRefZ:{value:0},
       uDepthT:{value:0.01}, uCosT:{value:Math.cos(65*Math.PI/180)}, uCosB:{value:Math.cos(25*Math.PI/180)}
     },
     vertexShader:_EDGE_QUAD_VS,
     fragmentShader:[
       'uniform sampler2D tND;',
       'uniform vec2 uTexel;',
-      'uniform float uNear, uLogRange, uPx, uVoxelFocal, uDepthT, uCosT, uCosB;',
+      'uniform float uNear, uLogRange, uPx, uVoxelFocal, uRefZ, uDepthT, uCosT, uCosB;',
       'varying vec2 vUv;',
       'bool isBg(vec4 t){ return t.b > 0.999 && t.a > 0.999; }',
       'float zOf(vec4 t){ return uNear * exp((t.b * 65280.0 + t.a * 255.0) / 65535.0 * uLogRange); }',
@@ -141,38 +553,39 @@ function _edges3dInit(){
       'bool face(vec4 a, vec4 a2){ return !isBg(a2) && dot(nOf(a), nOf(a2)) > uCosB; }',
       // Crease across a bevel: both ends of the bevel differ strongly and the
       // centre differs from both, so a flat face beside the edge stays clean.
-      'bool across(vec4 a, vec4 b, vec4 a2, vec4 b2, vec3 nc, float zc){',
+      'bool across(vec4 a, vec4 b, vec4 a2, vec4 b2, vec3 nc, float zc, float refZ){',
       '  if(isBg(a) || isBg(b)) return false;',
-      '  if(abs(zOf(a) + zOf(b) - 2.0 * zc) > uDepthT * zc) return false;',
+      '  if(abs(zOf(a) + zOf(b) - 2.0 * zc) > uDepthT * refZ) return false;',
       '  vec3 na = nOf(a), nb = nOf(b);',
       '  if(dot(na, nb) >= uCosT || max(dot(nc, na), dot(nc, nb)) >= uCosB) return false;',
       '  return face(a, a2) && face(b, b2);',
       '}',
       // Crease between direct neighbours on one continuous surface.
-      'bool beside(vec4 back, vec4 a, vec4 a2, vec4 c, vec3 nc, float zc){',
-      '  if(isBg(a) || abs(zOf(a) - zc) > uDepthT * zc) return false;',
+      'bool beside(vec4 back, vec4 a, vec4 a2, vec4 c, vec3 nc, float zc, float refZ){',
+      '  if(isBg(a) || abs(zOf(a) - zc) > uDepthT * refZ) return false;',
       '  return dot(nc, nOf(a)) < uCosT && face(c, back) && face(a, a2);',
       '}',
       'void main(){',
       '  vec4 tc = texture2D(tND, vUv);',
       '  if(isBg(tc)){ gl_FragColor = vec4(0.0); return; }',
       '  float zc = zOf(tc);',
+      '  float refZ = uRefZ > 0.0 ? uRefZ : zc;',
       '  vec3 nc = nOf(tc);',
       '  vec2 ox = vec2(uTexel.x * uPx, 0.0), oy = vec2(0.0, uTexel.y * uPx);',
       '  vec4 tl = texture2D(tND, vUv - ox), tr = texture2D(tND, vUv + ox);',
       '  vec4 td = texture2D(tND, vUv - oy), tu = texture2D(tND, vUv + oy);',
       '  float s = max(zOf(tl) + zOf(tr), zOf(td) + zOf(tu)) - 2.0 * zc;',
-      '  bool edge = s > uDepthT * zc',
-      '      || beside(tl, tr, texture2D(tND, vUv + 2.0 * ox), tc, nc, zc)',
-      '      || beside(td, tu, texture2D(tND, vUv + 2.0 * oy), tc, nc, zc);',
+      '  bool edge = s > uDepthT * refZ',
+      '      || beside(tl, tr, texture2D(tND, vUv + 2.0 * ox), tc, nc, zc, refZ)',
+      '      || beside(td, tu, texture2D(tND, vUv + 2.0 * oy), tc, nc, zc, refZ);',
       '  if(!edge){',
-      // uVoxelFocal / zc is the voxel size in buffer pixels at this depth.
-      '    float k = clamp(ceil(uVoxelFocal / zc), uPx, 4.0 * uPx);',
+      // uVoxelFocal / refZ is the voxel size in buffer pixels at this depth (or ortho scale).
+      '    float k = clamp(ceil(uVoxelFocal / refZ), uPx, 4.0 * uPx);',
       '    vec2 kx = vec2(uTexel.x * k, 0.0), ky = vec2(0.0, uTexel.y * k);',
       '    edge = across(texture2D(tND, vUv - kx), texture2D(tND, vUv + kx),',
-      '                  texture2D(tND, vUv - 2.0 * kx), texture2D(tND, vUv + 2.0 * kx), nc, zc)',
+      '                  texture2D(tND, vUv - 2.0 * kx), texture2D(tND, vUv + 2.0 * kx), nc, zc, refZ)',
       '        || across(texture2D(tND, vUv - ky), texture2D(tND, vUv + ky),',
-      '                  texture2D(tND, vUv - 2.0 * ky), texture2D(tND, vUv + 2.0 * ky), nc, zc);',
+      '                  texture2D(tND, vUv - 2.0 * ky), texture2D(tND, vUv + 2.0 * ky), nc, zc, refZ);',
       '  }',
       '  gl_FragColor = vec4(edge ? 1.0 : 0.0, 0.0, 0.0, 1.0);',
       '}'
@@ -245,37 +658,83 @@ function _edges3dPass(){
   if(EDGES3D.rt.width !== w || EDGES3D.rt.height !== h){ EDGES3D.rt.setSize(w, h); EDGES3D.rtMask.setSize(w, h); }
   var logRange = Math.log(camera.far / camera.near);
   var px = Math.max(1, Math.round(renderer.getPixelRatio()));
-  EDGES3D.ndMat.uniforms.uNear.value = camera.near;
-  EDGES3D.ndMat.uniforms.uLogRange.value = logRange;
+  var perspFov = (_perspCam && _perspCam.fov) ? _perspCam.fov : (camera.fov || 45);
+  var tanHalf = Math.tan(perspFov * Math.PI / 360);
+  var ndU = EDGES3D.ndMat.uniforms;
+  ndU.uNear.value = camera.near;
+  ndU.uLogRange.value = logRange;
+  ndU.uSecOn.value = 0;
+  ndU.uOrtho.value = camera.isOrthographicCamera ? 1 : 0;
   var u = EDGES3D.maskMat.uniforms;
   u.uNear.value = camera.near;
   u.uLogRange.value = logRange;
   u.uTexel.value.set(1/w, 1/h);
   u.uPx.value = px;
-  u.uVoxelFocal.value = _edges3dCell() * h / (2 * Math.tan(camera.fov * Math.PI / 360));
+  u.uVoxelFocal.value = _edges3dCell() * h / (2 * tanHalf);
+  u.uRefZ.value = camera.isOrthographicCamera
+    ? ((camera.top - camera.bottom) * 0.5 / (camera.zoom || 1) / tanHalf)
+    : 0;
   EDGES3D.mixMat.uniforms.uTexel.value.set(1/w, 1/h);
   EDGES3D.mixMat.uniforms.uPx.value = px;
 
   _edges3dHidden.length = 0;
   scene.traverseVisible(_edges3dCollect);
   var bg = scene.background, alpha = renderer.getClearAlpha();
+  var prevAuto = renderer.autoClear;
   renderer.getClearColor(_edges3dClear);
+  var stockObjs = [], otherTop = [];
   try{
     for(var i=0;i<_edges3dHidden.length;i++) _edges3dHidden[i].visible = false;
     scene.background = null;
     scene.overrideMaterial = EDGES3D.ndMat;
     renderer.setRenderTarget(EDGES3D.rt);
     renderer.setClearColor(0x8080ff, 1);   // normal (0,0,1), depth = far
-    renderer.render(scene, camera);
+    if(!SECTION.on){
+      renderer.render(scene, camera);
+    } else {
+      var vxMesh = (typeof VX !== 'undefined' && VX) ? VX.mesh : null;
+      var blkMesh = (typeof blockMesh !== 'undefined') ? blockMesh : null;
+      if(vxMesh && vxMesh.visible) stockObjs.push({obj:vxMesh, inside:1});
+      if(blkMesh && blkMesh.visible) stockObjs.push({obj:blkMesh, inside:-1});
+      for(var ci=0; ci<scene.children.length; ci++){
+        var ch = scene.children[ci];
+        // Lights stay: a changed light count makes every lit material set up again.
+        if(ch.visible && !ch.isLight && ch !== vxMesh && ch !== blkMesh) otherTop.push(ch);
+      }
+      // Pass 1a: draw tool and non-stock solids unclipped.
+      for(var si=0; si<stockObjs.length; si++) stockObjs[si].obj.visible = false;
+      renderer.render(scene, camera);
+      // Pass 1b: draw stock only with view-space section clipping and cut face.
+      if(stockObjs.length > 0){
+        for(var oi=0; oi<otherTop.length; oi++) otherTop[oi].visible = false;
+        camera.updateMatrixWorld();
+        if(!_edges3dPlane) _edges3dPlane = new THREE.Plane();
+        _edges3dPlane.copy(sectionPlane()).applyMatrix4(camera.matrixWorldInverse);
+        ndU.uSecPlane.value.set(_edges3dPlane.normal.x, _edges3dPlane.normal.y, _edges3dPlane.normal.z, _edges3dPlane.constant);
+        ndU.uSecOn.value = 1;
+        renderer.autoClear = false;
+        for(var sk=0; sk<stockObjs.length; sk++){
+          stockObjs[sk].obj.visible = true;
+          ndU.uSecInside.value = stockObjs[sk].inside;
+          renderer.render(scene, camera);
+          stockObjs[sk].obj.visible = false;
+        }
+      }
+    }
     scene.overrideMaterial = null;
+    renderer.autoClear = prevAuto;
     EDGES3D.quad.material = EDGES3D.maskMat;   // writes every pixel
     renderer.setRenderTarget(EDGES3D.rtMask);
     renderer.render(EDGES3D.scene, EDGES3D.cam);
   } finally {
     renderer.setRenderTarget(null);
+    renderer.autoClear = prevAuto;
     scene.overrideMaterial = null;
     scene.background = bg;
     renderer.setClearColor(_edges3dClear, alpha);
+    ndU.uSecOn.value = 0;
+    for(var r1=0; r1<stockObjs.length; r1++) stockObjs[r1].obj.visible = true;
+    for(var r2=0; r2<otherTop.length; r2++) otherTop[r2].visible = true;
     for(var j=0;j<_edges3dHidden.length;j++) _edges3dHidden[j].visible = true;
     _edges3dHidden.length = 0;
   }
@@ -284,6 +743,7 @@ function _edges3dPass(){
 
 // The only way the 3D view is painted: scene, then edge lines on top (pass 3).
 function render3dFrame(){
+  _sectionSync();
   var withEdges = false;
   if(EDGES3D.on && !EDGES3D.failed){
     try{ withEdges = _edges3dPass(); }
@@ -334,6 +794,7 @@ function init3D(){
 
   camera = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
   camera.up.set(0,0,1);
+  _perspCam = camera;
 
   // Create the WebGL renderer defensively. Some mobile GPUs/drivers reject a
   // 'high-performance' context (returns null) even though a default WebGL
@@ -356,6 +817,11 @@ function init3D(){
   if(!renderer){
     show3DError('3D view could not start on this device. Try updating the app or your device, or enable hardware acceleration / WebGL. The editor and lessons still work.');
     return;
+  }
+  // Create ortho camera only after WebGL succeeds (minimal THREE stubs omit it).
+  if(typeof THREE.OrthographicCamera === 'function'){
+    _orthoCam = new THREE.OrthographicCamera(-100, 100, 100, -100, 0.1, 5000);
+    _orthoCam.up.set(0, 0, 1);
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, _touch ? 1.5 : 2));
   // Prevent the browser from hijacking orbit/pinch gestures as page scroll/zoom on mobile.
@@ -481,12 +947,11 @@ function _applyRefinedMesh(vertsArr, normsArr, triColors){
   var geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(vertsArr, 3));
   geo.setAttribute('normal',   new THREE.BufferAttribute(normsArr, 3));
-  // color each triangle from triColors (toolNum per triangle, 0=uncut)
+  // color each triangle from triColors (codes of VX.cut per triangle)
   var nTri = triColors ? triColors.length : 0, stock = _stockRGB();
   var colors = new Float32Array(nTri*9);
   for(var ti=0, o=0; ti<nTri; ti++, o+=9){
-    var toolNum = triColors[ti], rgb = stock;
-    if(toolNum>0 && toolNum<255) rgb = TOOL_CUT_COLORS[(toolNum-1)%TOOL_CUT_COLORS.length];
+    var rgb = vxCutRGB(triColors[ti], stock);
     colors[o]=colors[o+3]=colors[o+6]=rgb[0];
     colors[o+1]=colors[o+4]=colors[o+7]=rgb[1];
     colors[o+2]=colors[o+5]=colors[o+8]=rgb[2];
@@ -623,11 +1088,26 @@ function buildScene(prog){
   var cx=min.x+w/2, cy=min.y+d/2, cz=min.z+h/2;
   controls.target.set(cx, cy, cz);
   var dist = Math.max(w,d,h)*1.9 + 60;
+  _viewDist = dist;
+  var perspFov = (_perspCam && _perspCam.fov) ? _perspCam.fov : (camera.fov || 45);
+  var isoDist = Math.sqrt(0.8*0.8 + 1 + 0.7*0.7) * dist;
+  _orthoHalfH = isoDist * Math.tan(perspFov * Math.PI / 360);
+  if(_perspCam){ _perspCam.far = Math.max(5000, dist*4); _perspCam.zoom = 1; }
+  if(_orthoCam){ _orthoCam.near = 0.1; _orthoCam.far = Math.max(5000, dist*4); _orthoCam.zoom = 1; }
+  camera.zoom = 1;
   camera.position.set(cx+dist*0.8, cy-dist, cz+dist*0.7);
   // The old fixed 5000 far plane clipped otherwise valid large workpieces.
   camera.far=Math.max(5000,dist*4);
   camera.updateProjectionMatrix();
   controls.update();
+
+  var sb = _sectionBounds(SECTION.axis);
+  if(!SECTION._hasPos || !SECTION.on || SECTION.pos < sb.min || SECTION.pos > sb.max){
+    SECTION.pos = _sectionMid(SECTION.axis);
+    SECTION._hasPos = true;
+  }
+  _sectionUpdateUI();
+  _updateProjToggleUI();
 
   bufClear(feedBuf); bufClear(rapidBuf);
   onResize();
