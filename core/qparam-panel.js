@@ -11,6 +11,18 @@ var Q_POPUP_LINE_RE = /^(\s*Q\d+)(?:\s*=\s*([+-]?(?:Q\d+|\d+(?:[.,]\d*)?|[.,]\d+
 var SUB_VALUE_LINE_RE = /^(\s*CYCL\s+DEF\s+(?:7\.\d+|10\.1)\s+)(I?)(X|Y|Z|ROT)([+-]?(?:Q\d+|\d+(?:[.,]\d*)?|[.,]\d+))(?=\s*(?:;|$))/i;
 var MIRROR_LINE_RE = /^(\s*CYCL\s+DEF\s+8\.1)((?:\s+[A-Z])*)(?=\s*(?:;|$))/i;
 var _qPopupIncr = null; // incremental value of a sub-block; null for a Q row
+var _qPopupRapid = false; // the cycle allows FMAX for this Q row
+
+// Number of the cycle whose Q rows hold this line, or 0 outside a cycle.
+function qPopupCycleNum(lines, lineIdx){
+  for(var i=lineIdx; i>=0; i--){
+    var text = String(lines[i]||'').replace(/^\s*\d+\s+(?=[A-Z])/i,'').trim().toUpperCase();
+    var m = text.match(/^CYCL\s+DEF\s+(\d+)/);
+    if(m) return parseInt(m[1],10);
+    if(i<lineIdx && !/^Q\d+/.test(text)) return 0;
+  }
+  return 0;
+}
 
 // Returns true when the popup opened; the caller falls back to text editing.
 function openQPopup(lineIdx){
@@ -29,11 +41,16 @@ function openQPopup(lineIdx){
   var qval = (m[2]||m[3]||'0').toUpperCase();
   var ci = line.indexOf(';');
   var label = ci>=0 ? line.slice(ci+1).trim() : '';
-  var isFauto = Q_FAUTO_PARAMS.indexOf(qkey) >= 0;
+  // Inside a cycle the cycle decides which feeds take FAUTO and FMAX (as the
+  // validator does); a loose Q row keeps the general list.
+  var cycleNum = typeof cycleAutoFeedParameter === 'function' ? qPopupCycleNum(lines, lineIdx) : 0;
+  var isFauto = cycleNum ? cycleAutoFeedParameter(cycleNum, qkey) : Q_FAUTO_PARAMS.indexOf(qkey) >= 0;
+  _qPopupRapid = !!cycleNum && cycleRapidParameter(cycleNum, qkey);
 
   // render into ctx-panel
   var panel = document.getElementById('ctxPanel');
-  var fmaxBtn = isFauto ? '<button class="fbar-fmax" onclick="qPanelSetVal(\'FAUTO\')">FAUTO</button>' : '';
+  var fmaxBtn = (isFauto ? '<button class="fbar-fmax" onclick="qPanelSetVal(\'FAUTO\')">FAUTO</button>' : '')
+    + (_qPopupRapid ? '<button class="fbar-fmax" onclick="qPanelSetVal(\'FMAX\')">FMAX</button>' : '');
   var qRefBtn = '<button class="fbar-fmax" onclick="qPanelInsertQ()" title="Insert Q parameter reference">Q</button>';
   if(sub) qRefBtn = '<button id="qPanelIncr" class="fbar-fmax'+(_qPopupIncr?' sel':'')+'" onclick="qPanelToggleIncr()" aria-pressed="'+_qPopupIncr+'" title="Incremental value">I</button>' + qRefBtn;
   panel.innerHTML = '<div class="ctx-row1"><span style="font-family:var(--mono);font-size:11px;color:var(--text3);">'+toolEsc(label||qkey)+'</span><button style="margin-left:auto;font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 8px;" onclick="closeQPopup()">✕</button></div>'
@@ -141,7 +158,7 @@ function qPanelConfirm(){
     });
     return line.replace(Q_POPUP_LINE_RE, function(match, p1){
       var prefix = p1.trimEnd();
-      if(newVal==='FMAX') return prefix + '=+9999';
+      if(newVal==='FMAX') return prefix + (_qPopupRapid ? '=FMAX' : '=+9999');
       if(newVal==='FAUTO') return prefix + ' FAUTO';
       return prefix + '=' + formatSignedNum(newVal);
     });

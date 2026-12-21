@@ -32,6 +32,69 @@ var CYCLES = [
     ]
   },
   {
+    num: 203,
+    name: 'Universal Drilling',
+    desc: 'Drills with decreasing infeeds, chip breaking and dwell times.',
+    params: [
+      {q:'Q200', def:'+2',     name:'Safety clearance',       unit:'mm',      desc:'Incremental distance above surface for rapid approach'},
+      {q:'Q201', def:'-20',    name:'Depth',                  unit:'mm',      desc:'Machining depth — negative (e.g. -20)'},
+      {q:'Q206', def:'+150',   name:'Feed rate — plunge',     unit:'mm/min',  desc:'Feed rate for drilling (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q202', def:'+5',     name:'Plunging depth',         unit:'mm',      desc:'Infeed per cut — 0 or >= |Q201| = one infeed'},
+      {q:'Q210', def:'+0',     name:'Dwell time at top',      unit:'s',       desc:'Seconds at the set-up clearance after each chip removal'},
+      {q:'Q203', def:'+0',     name:'Surface coordinate',     unit:'mm',      desc:'Absolute Z coordinate of workpiece surface'},
+      {q:'Q204', def:'+50',    name:'2nd safety clearance',   unit:'mm',      desc:'Incremental Z height for final retract after cycle'},
+      {q:'Q212', def:'+0',     name:'Decrement',              unit:'mm',      desc:'Each infeed is this much smaller than the one before'},
+      {q:'Q213', def:'+0',     name:'Number of chip breaks',  unit:'',        desc:'Chip breaks before the tool leaves the hole — 0 = leave the hole after every infeed'},
+      {q:'Q205', def:'+0',     name:'Minimum plunging depth', unit:'mm',      desc:'With a decrement the infeed never gets smaller than this'},
+      {q:'Q211', def:'+0',     name:'Dwell time at depth',    unit:'s',       desc:'Seconds to dwell at the bottom of the hole'},
+      {q:'Q208', def:'+99999', name:'Retraction feed rate',   unit:'mm/min',  desc:'Feed rate out of the hole for chip removal — 0 = Q206, FMAX or FAUTO allowed'},
+      {q:'Q256', def:'+0.2',   name:'Dist. for chip breaking',unit:'mm',      desc:'Retract for chip breaking; with Q213 > 0 also the distance above the last infeed after chip removal'},
+      {q:'Q395', def:'+0',     name:'Depth reference',        unit:'',        desc:'0 = tool tip, 1 = cylindrical part (uses tool T-ANGLE)'},
+    ]
+  },
+  {
+    num: 205,
+    name: 'Universal Pecking',
+    desc: 'Pecks with chip removal, chip breaking, advanced stop distance and a deepened start.',
+    params: [
+      {q:'Q200', def:'+2',     name:'Safety clearance',       unit:'mm',      desc:'Incremental distance above surface for rapid approach'},
+      {q:'Q201', def:'-20',    name:'Depth',                  unit:'mm',      desc:'Machining depth — negative (e.g. -20)'},
+      {q:'Q206', def:'+150',   name:'Feed rate — plunge',     unit:'mm/min',  desc:'Feed rate for drilling (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q202', def:'+5',     name:'Plunging depth',         unit:'mm',      desc:'Depth between two chip removals — 0 or >= |Q201| = one infeed'},
+      {q:'Q203', def:'+0',     name:'Surface coordinate',     unit:'mm',      desc:'Absolute Z coordinate of workpiece surface'},
+      {q:'Q204', def:'+50',    name:'2nd safety clearance',   unit:'mm',      desc:'Incremental Z height for final retract after cycle'},
+      {q:'Q212', def:'+0',     name:'Decrement',              unit:'mm',      desc:'Each infeed is this much smaller than the one before'},
+      {q:'Q205', def:'+0',     name:'Minimum plunging depth', unit:'mm',      desc:'With a decrement the infeed never gets smaller than this'},
+      {q:'Q258', def:'+0.2',   name:'Upper adv. stop distance', unit:'mm',    desc:'Distance above the last infeed after the first chip removal'},
+      {q:'Q259', def:'+0.2',   name:'Lower adv. stop distance', unit:'mm',    desc:'Distance above the last infeed after the last chip removal'},
+      {q:'Q257', def:'+0',     name:'Depth for chip breaking',unit:'mm',      desc:'Chip breaking after this depth — 0 = no chip breaking'},
+      {q:'Q256', def:'+0.2',   name:'Dist. for chip breaking',unit:'mm',      desc:'Retract for chip breaking'},
+      {q:'Q211', def:'+0',     name:'Dwell time at depth',    unit:'s',       desc:'Seconds to dwell at the bottom of the hole'},
+      {q:'Q379', def:'+0',     name:'Deepened starting point',unit:'mm',      desc:'Depth of a pilot hole below the surface — drilling starts there'},
+      {q:'Q253', def:'+750',   name:'Feed rate — pre-positioning', unit:'mm/min', desc:'Feed rate down to the deepened starting point — 0 or FMAX = rapid'},
+      {q:'Q208', def:'+99999', name:'Retraction feed rate',   unit:'mm/min',  desc:'Feed rate out of the hole — 0 = Q206, FMAX or FAUTO allowed'},
+      {q:'Q395', def:'+0',     name:'Depth reference',        unit:'',        desc:'0 = tool tip, 1 = cylindrical part (uses tool T-ANGLE)'},
+      {q:'Q373', def:'+0',     name:'Feed after removal',     unit:'mm/min',  desc:'Feed rate back to the advanced stop distance — 0 = FMAX'},
+    ]
+  },
+  {
+    num: 240,
+    name: 'Centering',
+    desc: 'Centers a hole to a depth or to a diameter of the tool cone.',
+    params: [
+      {q:'Q200', def:'+2',     name:'Safety clearance',       unit:'mm',      desc:'Incremental distance above surface for rapid approach'},
+      {q:'Q343', def:'+1',     name:'Select diameter/depth',  unit:'',        desc:'0 = to the depth Q201, 1 = to the diameter Q344 (uses tool T-ANGLE)'},
+      {q:'Q201', def:'-2',     name:'Depth',                  unit:'mm',      desc:'Depth of the tip — negative; only with Q343 = 0'},
+      {q:'Q344', def:'-10',    name:'Centering diameter',     unit:'mm',      desc:'Diameter of the cone at the surface — negative; only with Q343 = 1'},
+      {q:'Q206', def:'+150',   name:'Feed rate — plunge',     unit:'mm/min',  desc:'Feed rate for centering (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q211', def:'+0',     name:'Dwell time at depth',    unit:'s',       desc:'Seconds to dwell at the bottom'},
+      {q:'Q203', def:'+0',     name:'Surface coordinate',     unit:'mm',      desc:'Absolute Z coordinate of workpiece surface'},
+      {q:'Q204', def:'+50',    name:'2nd safety clearance',   unit:'mm',      desc:'Incremental Z height for final retract after cycle'},
+      {q:'Q342', def:'+0',     name:'Roughing diameter',      unit:'mm',      desc:'Diameter of a pre-drilled hole — 0 = no hole; the tool starts where its cone touches it'},
+      {q:'Q253', def:'+500',   name:'Feed rate — pre-positioning', unit:'mm/min', desc:'Feed rate down to the start in the pre-drilled hole — 0 or FMAX = rapid'},
+    ]
+  },
+  {
     num: 209,
     name: 'Tapping with Chip Breaking',
     desc: 'Taps a thread with periodic chip breaking retract. Feed = pitch × RPM.',
@@ -213,7 +276,7 @@ var CYCLES = [
 
 var Q_FEED_PARAMS = []; // no FMAX on any cycle feed param
 
-var Q_FAUTO_PARAMS = ['Q206','Q207','Q208','Q209','Q212','Q213','Q385']; // all cycle feed params — FAUTO only
+var Q_FAUTO_PARAMS = ['Q206','Q207','Q208','Q209','Q212','Q213','Q385']; // Q popup outside a cycle; inside one cycleAutoFeedParameter decides
 
 var TOOL_CUT_COLORS = [
   [0.95, 0.55, 0.20], // tool 1: orange

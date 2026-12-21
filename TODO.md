@@ -81,7 +81,8 @@
     and `rel` (`theme-toast`).
   - *v1.016:* shank/holder collisions, Step Back, breakpoints, timeline,
     interactive XY toolpath, cross-section, view cube and Circle Ø, RND with arcs, FN 9–12,
-    Cycles 7, 8, 10, 247, 251–253, 220, 221, cut surface colors (C69).
+    Cycles 7, 8, 10, 247, 251–253, 220, 221, cut surface colors (C69),
+    drilling Cycles 203, 205, 240 (also `qparam-panel`, default tool T9).
     Touches every shared module of the editor, parser and both views;
     `REFINE_WORKER_CODE` changed too, and `index.html`, `web/styles.css` and `web/i18n.js` hold the new controls.
   - Port block by block: `editor-core`, `field-editing`, `parser-engine`,

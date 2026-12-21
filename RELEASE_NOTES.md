@@ -14,6 +14,9 @@ in `NOTES.md`; this file is the short, human-readable history.
 - New cycles: rectangular pocket (251), circular pocket (252), slot (253) and
   point patterns on a circle (220) or in rows (221). They are in the cycle
   list with help in English and German.
+- New drilling cycles: universal drilling (203) and universal pecking (205)
+  with smaller infeeds, chip breaking and dwell times, and centering (240) to a
+  depth or a diameter. The tool table has a new NC spot drill T9 (Ø12, 90°).
 - Coordinate transformations: datum shift (`CYCL DEF 7`), mirroring (8),
   rotation (10) and preset (247). They also apply to cycles and to RL/RR.
 - `RND` now works next to arcs, `C`, `CR` and `CT` accept incremental `IX`/`IY`

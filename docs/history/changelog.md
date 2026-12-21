@@ -1350,7 +1350,15 @@ History through v0.845 is preserved in
 - Live mesh: a wall or floor triangle without a cut code at its rounded center
   takes the code of a removed corner of its cell. Before, rounding left cut
   surfaces in the stock color until Refine, depending on their position (C69).
-- Nine new regression files; all 69 Node test files pass. Programs without
+- Drilling cycles 203, 205 and 240 (M8) share `drillCycle()`; their infeeds
+  come from `drillInfeeds()` (Q202, Q212, Q205). Q395 is now one helper
+  (`cycleTipDepth`) for 200, 203 and 205. FMAX is a valid value only for the
+  feeds the manual allows (`cycleRapidParameter`); a feed at or above 20000
+  mm/min, such as Q208=+99999, moves at FMAX. The Q popup asks the cycle which
+  feeds take FAUTO and FMAX. Default tool T9 `SPOT_D12_90` (owner's choice).
+  Programs without the new cycles give the same segments and diagnostics as
+  before (1500 random programs).
+- Ten new regression files; all 70 Node test files pass. Programs without
   the new functions give the same segments and diagnostics as before in one-off
   comparisons (3144 before/after transformations, 709 before/after pockets).
 - Not checked: a real phone (only a 375 px window in desktop Chromium), a real

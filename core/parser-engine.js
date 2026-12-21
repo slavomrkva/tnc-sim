@@ -41,9 +41,9 @@ function evaluateFnJump(jump,qVars){
 
 var EXPANDED_BLOCK_LIMIT=200000;
 // Cycles whose Q parameters stand in the rows below CYCL DEF.
-var CYCLE_WITH_Q_ROWS=/^CYCL DEF (?:200|201|208|209|220|221|247|251|252|253)\b/;
+var CYCLE_WITH_Q_ROWS=/^CYCL DEF (?:200|201|203|205|208|209|220|221|240|247|251|252|253)\b/;
 var CYCLE_Q_ROW=/^Q\d+\s*(?:=|\s+(?:AUTO|FAUTO|FMAX))/i;
-var SUPPORTED_CYCLES='7, 8, 10, 200, 201, 208, 209, 220, 221, 247, 251, 252, 253';
+var SUPPORTED_CYCLES='7, 8, 10, 200, 201, 203, 205, 208, 209, 220, 221, 240, 247, 251, 252, 253';
 
 // Runs the program flow (LBL, CALL LBL, FN 9..12) and returns the NC blocks in
 // the order in which they execute. Each entry has the text, srcLine (the
@@ -439,6 +439,9 @@ function cycleQSpec(required,optional){
 var CYCLE_Q_PARAMS={
   200:cycleQSpec('Q200 Q201 Q206 Q202 Q210 Q203 Q204 Q211','Q395'),
   201:cycleQSpec('Q200 Q201 Q206 Q211 Q208 Q203 Q204'),
+  203:cycleQSpec('Q200 Q201 Q206 Q202 Q210 Q203 Q204 Q212 Q213 Q205 Q211 Q208 Q256','Q395'),
+  205:cycleQSpec('Q200 Q201 Q206 Q202 Q203 Q204 Q212 Q205 Q258 Q259 Q257 Q256 Q211 Q379 Q253 Q208','Q395 Q373'),
+  240:cycleQSpec('Q200 Q343 Q201 Q344 Q206 Q211 Q203 Q204 Q342 Q253'),
   208:cycleQSpec('Q200 Q201 Q206 Q334 Q203 Q204 Q335 Q342 Q351','Q370'),
   209:cycleQSpec('Q200 Q201 Q239 Q203 Q204 Q257 Q256 Q336','Q403'),
   220:cycleQSpec('Q216 Q217 Q244 Q245 Q246 Q247 Q241 Q200 Q203 Q204 Q301','Q365'),
@@ -461,7 +464,15 @@ var CYCLE_Q_RANGES=(function(){
     for(q in own) out[q]=own[q];
     return out;
   }
+  // Drilling cycles 203, 205 and 240 (pp. 91-92, 101-103, 124-125). A feed may
+  // also be FAUTO or FMAX (cycleAutoFeedParameter, cycleRapidParameter).
+  var dwell={min:0,max:3600}, feed={min:0,max:MAX}, drilling={Q201:any,Q202:notNegative,Q206:feed,
+    Q212:notNegative,Q205:notNegative,Q211:dwell,Q208:feed,Q256:notNegative,Q395:[0,1]};
   return {
+    203:ranges([position,drilling],{Q210:dwell,Q213:{min:0,max:99999,whole:true}}),
+    205:ranges([position,drilling],{Q258:notNegative,Q259:notNegative,Q257:notNegative,Q379:notNegative,
+      Q253:feed,Q373:feed}),
+    240:ranges([position],{Q343:[0,1],Q201:any,Q344:any,Q206:feed,Q211:dwell,Q342:notNegative,Q253:feed}),
     220:ranges([position],{Q216:any,Q217:any,Q244:notNegative,Q245:angle,Q246:angle,Q247:angle,
       Q241:{min:1,max:99999,whole:true},Q301:[0,1],Q365:[0,1]}),
     221:ranges([position],{Q225:any,Q226:any,Q237:any,Q238:any,Q242:{min:0,max:99999,whole:true},
@@ -479,11 +490,11 @@ function cycleRangeIssues(cy){
   var ranges=CYCLE_Q_RANGES[cy.type], issues=[];
   function report(text){ issues.push('CYCL '+cy.type+': '+text); }
   function positive(q){
-    if(typeof cy[q]==='number'&&!(cy[q]>0)) report(q+' must be greater than 0');
+    if(typeof cy[q]==='number'&&cy[q]===cy[q]&&!(cy[q]>0)) report(q+' must be greater than 0'); // NaN: its own block has the error
   }
   for(var q in ranges){
     var value=cy[q], range=ranges[q];
-    if(value===undefined||value!==value) continue; // NaN: its own block has the error
+    if(typeof value!=='number'||value!==value) continue; // NaN: its own block has the error; FAUTO, FMAX
     if(Array.isArray(range)){
       if(range.indexOf(value)<0) report(q+' must be '+range.slice(0,-1).join(', ')+' or '+range[range.length-1]);
     } else if(!(value>=range.min&&value<=range.max)||(range.whole&&value%1!==0))
@@ -494,6 +505,9 @@ function cycleRangeIssues(cy){
     if(cy.Q215!==2){ positive('Q202'); positive('Q207'); } // not used for finishing only
     if(cy.Q215!==1) positive('Q385');
   }
+  if(cy.type===203||cy.type===205||cy.type===240) positive('Q206');
+  if(cy.type===205&&cy.Q379>0&&cy.Q201<0&&cy.Q379>=-cy.Q201)
+    report('the deepened starting point Q379 must lie above the depth Q201');
   if(cy.type===220&&cy.Q247===0&&cy.Q241>1&&cy.Q245===cy.Q246)
     report('the starting angle Q245 and the stopping angle Q246 must differ when Q247 is 0');
   return issues;
@@ -787,7 +801,56 @@ function normalizeNcBlockWhitespace(lineText){
 
 function cycleAutoFeedParameter(cycleNum,qName){
   if(cycleNum===251||cycleNum===252||cycleNum===253) return qName==='Q206'||qName==='Q207'||qName==='Q385';
+  if(cycleNum===203) return qName==='Q206'||qName==='Q208';
+  if(cycleNum===205) return qName==='Q206'||qName==='Q208'||qName==='Q253'||qName==='Q373';
+  if(cycleNum===240) return qName==='Q206'||qName==='Q253';
   return (cycleNum===200||cycleNum===201||cycleNum===208) && qName==='Q206';
+}
+
+// Feeds of the drilling cycles that the manual also allows as FMAX (pp. 92, 102,
+// 103, 125). Elsewhere FMAX stays an error in the validator.
+function cycleRapidParameter(cycleNum,qName){
+  if(cycleNum===203) return qName==='Q208';
+  if(cycleNum===205) return qName==='Q208'||qName==='Q253'||qName==='Q373';
+  return cycleNum===240&&qName==='Q253';
+}
+
+// Parser value of FMAX in a cycle row. Older cycles keep reading it as 9999
+// (the validator rejects it); in the drilling cycles it is no number at all.
+function cycleRapidValue(cycleNum,qName){
+  if(cycleRapidParameter(cycleNum,qName)) return 'FMAX';
+  return cycleNum===203||cycleNum===205||cycleNum===240?NaN:9999;
+}
+
+// The parameter whose sign gives the working direction: Q201, or the centering
+// diameter Q344 of Cycle 240 with Q343=1 (p. 123).
+function cycleDepthParameter(cy){
+  return cy&&cy.type===240&&cy.Q343===1?'Q344':'Q201';
+}
+// Infeeds of Cycles 203 and 205 as depths below the start of drilling, the last
+// one is `total`. Q202=0 or Q202 >= total drills in one infeed. Each later
+// infeed is Q212 smaller, but not smaller than Q205 (p. 89: 5, 4, 3, 3 for Q202=5,
+// Q212=1, Q205=3) and never 0; an infeed never grows through Q205.
+function drillInfeeds(total,q202,q212,q205,line){
+  var list=[], done=0, step=q202>0?q202:total;
+  while(done<total-1e-9){
+    done=Math.min(total,done+step); list.push(done);
+    if(list.length>PROGRAM_SEGMENT_LIMIT) throw programBudgetError(line);
+    if(q212>0){
+      var next=Math.max(step-q212,Math.min(q205,step));
+      if(next>1e-9) step=next;
+    }
+  }
+  return list;
+}
+
+// Playback and the time estimate move FMAX at 20000 mm/min; a cycle feed at or
+// above it (Q208=+99999 in the manual's examples) is a rapid move.
+var CYCLE_RAPID_FEED=20000;
+
+function cycleDepthSignMessage(name,value){
+  return name==='Q344'?'Q344 centering diameter must be negative (below surface), got +'+value
+    :'Q201 depth must be negative (below surface), got +'+value;
 }
 
 function validateProgram(code, liveEdit){
@@ -959,7 +1022,8 @@ function validateProgram(code, liveEdit){
       return;
     }
     if(keyword==='FMAX'){
-      probs.push({line:line,sev:'err',msg:'FMAX is not supported as a cycle Q value'});
+      if(cycleRapidParameter(valCycleNum,name)) recordCycleQ(name,'FMAX',line);
+      else probs.push({line:line,sev:'err',msg:'FMAX is not supported as a cycle Q value'});
       return;
     }
     var inspection=inspectQExpr(expr,qVarsVal);
@@ -1057,11 +1121,13 @@ function validateProgram(code, liveEdit){
         valPreset=_preset;
       }
     }
-    var _cQ200=valCycleQ['Q200'],_cQ201=valCycleQ['Q201'],_cQ204=valCycleQ['Q204'];
+    var _cQ200=valCycleQ['Q200'],_cQ204=valCycleQ['Q204'];
+    // Cycle 240 with Q343=1 centers to the diameter Q344; Q201 is not used (p. 124).
+    var _depthQ=cycleDepthParameter(_cycle), _cQ201=valCycleQ[_depthQ];
     if(_cQ200!==undefined&&typeof _cQ200==='number'&&_cQ200<0) probs.push({line:valCycleLine,sev:'err',msg:'Q200 safety clearance must be >= 0 (got '+_cQ200+')'});
     if(_cQ204!==undefined&&typeof _cQ204==='number'&&_cQ204<0) probs.push({line:valCycleLine,sev:'err',msg:'Q204 safety clearance must be >= 0 (got '+_cQ204+')'});
-    if(_cQ201!==undefined&&typeof _cQ201==='number'&&_cQ201===0) probs.push({line:valCycleLine,sev:'warn',msg:'Q201 = 0: cycle will not execute'});
-    if(_cQ201!==undefined&&typeof _cQ201==='number'&&_cQ201>0) probs.push({line:valCycleLine,sev:'err',msg:'Q201 depth must be negative (below surface), got +'+_cQ201+' — the cycle will not cut'});
+    if(_cQ201!==undefined&&typeof _cQ201==='number'&&_cQ201===0) probs.push({line:valCycleLine,sev:'warn',msg:_depthQ+' = 0: cycle will not execute'});
+    if(_cQ201!==undefined&&typeof _cQ201==='number'&&_cQ201>0) probs.push({line:valCycleLine,sev:'err',msg:cycleDepthSignMessage(_depthQ,_cQ201)+' — the cycle will not cut'});
     var _qNumBad=function(q,pred){ return typeof valCycleQ[q]==='number'&&pred(valCycleQ[q]); };
     if(valCycleNum===200){
       if(_qNumBad('Q206',function(v){return v<=0;})||_qNumBad('Q202',function(v){return v<0;})||_qNumBad('Q210',function(v){return v<0;})||_qNumBad('Q211',function(v){return v<0;})) probs.push({line:valCycleLine,sev:'err',msg:'CYCL 200: Q206 must be > 0 and Q202/Q210/Q211 must be >= 0'});
@@ -2247,10 +2313,13 @@ function parseProgramBounded(code){
     // ── Shared numeric & safety extraction for all four supported cycles ──
     // Zero is a valid Q value (NOTES rule #2): read Q200/Q203/Q204 clearances
     // and Q201 depth uniformly, never folding an explicit 0 into a default.
+    var drilling = cy.type===203||cy.type===205||cy.type===240;
+    if(drilling && !cycleParamsUsable(cy)) return;
     var surfZ  = cycleQ(cy, 203, 0);
     var q200   = cycleQ(cy, 200, 2);
     var q204   = cycleQ(cy, 204, 50);
-    var q201   = cycleQ(cy, 201, cy.type===200 ? -20 : -10);
+    var depthQ = cycleDepthParameter(cy);
+    var q201   = cycleQ(cy, depthQ==='Q344' ? 344 : 201, cy.type===200 ? -20 : -10);
     var safeZ  = surfZ + q200;
     var safe2Z = surfZ + q204;
     if(q200 < 0 || q204 < 0){
@@ -2263,7 +2332,7 @@ function parseProgramBounded(code){
     // never a silent sign flip (no Math.abs, no depth = -depth).
     if(typeof q201 === 'number' && q201 > 0){
       pushParseProblem(parseProblems, {line:srcLine, sev:'err',
-        msg:'CYCL '+cy.type+': Q201 depth must be negative (below surface); got +'+q201+' — no cutting path generated'});
+        msg:'CYCL '+cy.type+': '+(depthQ==='Q344' ? 'Q344 centering diameter' : 'Q201 depth')+' must be negative (below surface); got +'+q201+' — no cutting path generated'});
       return;
     }
     // HEIDENHAIN: Q201=0 means the cycle is not executed. Do not even emit
@@ -2273,6 +2342,9 @@ function parseProgramBounded(code){
     var depthZ = surfZ + depth;
     if(cy.type===251||cy.type===252||cy.type===253){
       millPocket(cy, srcLine, rc, {surfZ:surfZ, safeZ:safeZ, safe2Z:safe2Z, depthZ:depthZ, clearance:q200});
+    }
+    else if(drilling){
+      drillCycle(cy, srcLine, rc, {surfZ:surfZ, safeZ:safeZ, safe2Z:safe2Z, depth:depth, clearance:q200});
     }
     else if(cy.type===200){
       /*
@@ -2293,25 +2365,9 @@ function parseProgramBounded(code){
       }
       var dwellTop = Math.max(0, cycleQ(cy, 210, 0));
       var dwellDepth = Math.max(0, cycleQ(cy, 211, 0));
-      // Q395=1 defines Q201 at the cylindrical part of a pointed drill. The
-      // tool tip therefore travels deeper by the drill-point length.
-      var depthRef = cycleQ(cy, 395, 0);
-      if(depthRef !== 0 && depthRef !== 1){
-        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 200: Q395 depth reference must be 0 or 1 — no cutting path generated'});
-        return;
-      }
-      if(depthRef === 1){
-        var _drillTool = getToolByNum(toolNum);
-        var _tipAngle = _drillTool ? Number(_drillTool.T_ANGLE) : 0;
-        if(_tipAngle > 0 && _tipAngle < 180){
-          var _physicalR = Math.max(0, Number(_drillTool.R)||0);
-          depth -= _physicalR / Math.tan(_tipAngle*Math.PI/360);
-          depthZ = surfZ + depth;
-        } else {
-          pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 200: Q395=1 requires a valid tool-table T-ANGLE (0...180 deg) — no cutting path generated'});
-          return;
-        }
-      }
+      depth = cycleTipDepth(cy, depth, srcLine);
+      if(depth === null) return;
+      depthZ = surfZ + depth;
       var peck = (cy.Q202 !== undefined && cy.Q202 > 0) ? cy.Q202 : Math.abs(depth);
       if(peck >= Math.abs(depth)) peck = Math.abs(depth); // single pass
       checkBudget(Math.ceil(Math.abs(depth)/peck)*5+3,srcLine);
@@ -2754,6 +2810,129 @@ function parseProgramBounded(code){
 
       feed = oldFeed;
     }
+  }
+
+  // Q395=1 defines the depth at the cylindrical part of a pointed drill, so the
+  // tip goes deeper by the length of the point (Cycles 200, 203, 205). Returns
+  // the depth of the tip, or null after an error.
+  function cycleTipDepth(cy, depth, srcLine){
+    var depthRef = cycleQ(cy, 395, 0);
+    if(depthRef !== 0 && depthRef !== 1){
+      pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL '+cy.type+': Q395 depth reference must be 0 or 1 — no cutting path generated'});
+      return null;
+    }
+    if(depthRef === 0) return depth;
+    var tool = getToolByNum(toolNum), angle = tool ? Number(tool.T_ANGLE) : 0;
+    if(angle > 0 && angle < 180) return depth - Math.max(0, Number(tool.R)||0) / Math.tan(angle*Math.PI/360);
+    pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL '+cy.type+': Q395=1 requires a valid tool-table T-ANGLE (0...180 deg) — no cutting path generated'});
+    return null;
+  }
+
+  // Cycles 203 UNIVERSAL DRILLING (pp. 88-93), 205 UNIVERSAL PECKING (pp. 98-105)
+  // and 240 CENTERING (pp. 122-125). The parameters are complete and in range
+  // (cycleParamsUsable); levels.depth is Q201, or Q344 of Cycle 240 with Q343=1.
+  function drillCycle(cy, srcLine, rc, levels){
+    var x = pos.x, y = pos.y, oldFeed = feed;
+    var surfZ = levels.surfZ, safeZ = levels.safeZ, topZ = Math.max(safeZ, levels.safe2Z);
+    var plunge = {feed: cy.Q206 === 'FAUTO' ? toolCallFeed : cy.Q206};
+    // FMAX, FAUTO or a feed; 0 means `zero` (Q208=0: the feed Q206).
+    function rate(value, zero){
+      if(value === 'FMAX') return {rapid:true};
+      if(value === 'FAUTO') return {feed:toolCallFeed};
+      if(!(value > 0)) return zero;
+      return value >= CYCLE_RAPID_FEED ? {rapid:true} : {feed:value};
+    }
+    // Cutting moves go down at Q206; every other move is marked as a cycle
+    // retract, so a reversal within one frame stays visible (NOTES rule 13).
+    function move(z, how){
+      feed = how.rapid ? 9999 : how.feed;
+      var cutting = how === plunge && z < pos.z;
+      pushSeg({x:x, y:y, z:z}, !!how.rapid, srcLine, rc, !cutting, !cutting);
+    }
+    function dwell(seconds, phase){ if(seconds > 0) pushCycleEvent('dwell', seconds, srcLine, rc, phase); }
+    var rapid = {rapid:true};
+
+    if(cy.type === 240){
+      var tool = getToolByNum(toolNum), angle = tool ? Number(tool.T_ANGLE) : 0;
+      var slope = angle > 0 && angle < 180 ? Math.tan(angle*Math.PI/360) : 0;
+      if(!slope && (cy.Q343 === 1 || cy.Q342 > 0)){
+        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 240: '+(cy.Q343 === 1 ? 'Q343=1' : 'Q342')+' requires a valid tool-table T-ANGLE (0...180 deg) — no cutting path generated'});
+        return;
+      }
+      // Q343=1: the tip goes as deep as the cone is wide Q344 at the surface.
+      var bottomZ = surfZ + (cy.Q343 === 1 ? levels.depth / 2 / slope : levels.depth);
+      var startZ = safeZ;
+      if(cy.Q342 > 0){
+        // The cone touches the edge of the pre-drilled hole at this depth.
+        var contactZ = surfZ - cy.Q342 / 2 / slope;
+        if(contactZ <= bottomZ + 1e-9){
+          pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 240: the roughing diameter Q342 is not smaller than the centering diameter — the tool would not touch the workpiece; no cutting path generated'});
+          return;
+        }
+        startZ = Math.min(safeZ, contactZ + levels.clearance);
+      }
+      if(cy.Q343 === 1 && tool){
+        var reach = inferToolType(tool) === 'COUNTERSINK' ? 2*Math.max(Number(tool.R)||0, (Number(tool.LCUTS)||0)*slope) : 2*(Number(tool.R)||0);
+        if(-levels.depth > reach + 1e-6)
+          pushParseProblem(parseProblems, {line:srcLine, sev:'warn', msg:'CYCL 240: centering diameter '+(-levels.depth)+' mm is larger than the cone of T'+toolNum+' ('+(+reach.toFixed(3))+' mm)'});
+      }
+      checkBudget(5, srcLine);
+      move(safeZ, rapid);
+      if(startZ < safeZ) move(startZ, rate(cy.Q253, rapid));
+      move(bottomZ, plunge);
+      dwell(cy.Q211, 'depth');
+      move(topZ, rapid);
+      feed = oldFeed;
+      return;
+    }
+
+    var depth = cycleTipDepth(cy, levels.depth, srcLine);
+    if(depth === null) return;
+    var retract = rate(cy.Q208, plunge);
+    // Cycle 205 may start deeper, in a pilot hole (Q379); the infeeds count from there.
+    var deepened = cy.type === 205 ? cy.Q379 : 0;
+    var topOfHole = surfZ - deepened;
+    var infeeds = drillInfeeds(-depth - deepened, cy.Q202, cy.Q212, cy.Q205, srcLine);
+    checkBudget(infeeds.length*6 + 4, srcLine);
+    move(safeZ, rapid);
+    if(deepened > 0) move(Math.min(safeZ, topOfHole + levels.clearance), rate(cy.Q253, rapid));
+    var previous = 0, breaks = 0, removal = 0;
+    for(var i = 0; i < infeeds.length; i++){
+      var last = i === infeeds.length - 1;
+      if(cy.type === 205 && cy.Q257 > 0){
+        // Chip breaking every Q257 within the infeed, counted from the last one.
+        for(var at = previous + cy.Q257; at < infeeds[i] - 1e-9; at += cy.Q257){
+          move(topOfHole - at, plunge);
+          move(Math.min(safeZ, topOfHole - at + cy.Q256), retract);
+        }
+      }
+      move(topOfHole - infeeds[i], plunge);
+      previous = infeeds[i];
+      if(last) break;
+      if(cy.type === 203 && breaks < cy.Q213){
+        // Chip breaking: back by Q256, then the next infeed at Q206 (p. 89).
+        breaks++;
+        move(Math.min(safeZ, topOfHole - previous + cy.Q256), retract);
+        continue;
+      }
+      // Chip removal: out to the set-up clearance above Q203, dwell, back in.
+      breaks = 0;
+      move(safeZ, retract);
+      var stopDistance;
+      if(cy.type === 205){
+        var removals = infeeds.length - 1;
+        stopDistance = removals > 1 ? cy.Q258 + (cy.Q259 - cy.Q258) * removal / (removals - 1) : cy.Q258;
+        removal++;
+      } else {
+        dwell(cy.Q210, 'top');
+        stopDistance = cy.Q213 > 0 ? cy.Q256 : levels.clearance;
+      }
+      move(Math.min(safeZ, topOfHole - previous + stopDistance), cy.type === 205 ? rate(cycleQ(cy, 373, 0), rapid) : rapid);
+    }
+    dwell(cy.Q211, 'depth');
+    // 203 leaves the hole at FMAX (p. 88), 205 at the retraction feed Q208 (p. 99).
+    move(topZ, cy.type === 205 ? retract : rapid);
+    feed = oldFeed;
   }
 
   // Checks the parameters of Cycles 220, 221 and 251-253. The text and the line are
@@ -3312,7 +3491,7 @@ function parseProgramBounded(code){
             pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:'Q'+_qNum+': AUTO is not supported for this cycle parameter'});
           }
         } else {
-          _qVal=_qKeyword==='FMAX'?9999:evalQExpr(_qExpr,qVars);
+          _qVal=_qKeyword==='FMAX'?cycleRapidValue(_paramCycle.type,'Q'+_qNum):evalQExpr(_qExpr,qVars);
         }
         _paramCycle['Q'+_qNum] = _qVal;
         // Basic sanity: Q200 must be >0, Q201 must be <=0
@@ -3336,7 +3515,7 @@ function parseProgramBounded(code){
             if(cycleAutoFeedParameter(_paramCycle.type,_qpmName)) _paramCycle[_qpmName]='FAUTO';
             else pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:_qpmName+': AUTO is not supported for this cycle parameter'});
           } else {
-            _paramCycle[_qpmName]=_qpmKeyword==='FMAX'?9999:pFloat(qpm[2]);
+            _paramCycle[_qpmName]=_qpmKeyword==='FMAX'?cycleRapidValue(_paramCycle.type,_qpmName):pFloat(qpm[2]);
           }
         }
       }
@@ -3390,12 +3569,12 @@ function parseProgramBounded(code){
       activeCycle={type:208, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-10), Q206:+(qm[206]!==undefined?qm[206]:150), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50), Q334:+(qm[334]!==undefined?qm[334]:0), Q335:+(qm[335]!==undefined?qm[335]:10), Q342:+(qm[342]!==undefined?qm[342]:0), Q351:+(qm[351]!==undefined?qm[351]:1), Q370:+(qm[370]!==undefined?qm[370]:0)};
       _metaCycleType = 208;
     }
-    else if(/^CYCL DEF (?:220|221|251|252|253)\b/.test(line)){
+    else if(/^CYCL DEF (?:203|205|220|221|240|251|252|253)\b/.test(line)){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
       var _newCycle={type:parseInt(line.slice(9),10), line:srcLineI, originLine:_metaOriginLine};
       (line.match(/Q\d+\s*=\s*[+-]?\d+\.?\d*/g)||[]).forEach(function(q){ var m=q.match(/^Q0*(\d+)\s*=\s*(.+)/); _newCycle['Q'+m[1]]=pFloat(m[2]); });
       // A pattern is no new machining cycle: the active one and M89 stay.
-      if(_newCycle.type<250) defActiveParams=pendingPattern=_newCycle;
+      if(_newCycle.type===220||_newCycle.type===221) defActiveParams=pendingPattern=_newCycle;
       else { modalCycleCall=false; activeCycle=_newCycle; _metaCycleType=_newCycle.type; }
     }
     else if(/^CYCL\s+DEF\s+\d+/.test(line)){
