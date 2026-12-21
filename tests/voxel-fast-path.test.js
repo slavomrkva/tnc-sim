@@ -4,6 +4,8 @@
 // by running this file against the v1.012 sources (VOXEL_ROOT=<checkout> PRINT=1).
 // Stock removed by the shank got its own code 254 (red) later; it was 255 (stock
 // color) in v1.012, so it is folded back here to keep comparing against GOLDEN.
+// Live mesh colors are compared in cut-surface-color.test.js instead: v1.012 left
+// cut surfaces in the stock color by a rounding accident (C69).
 const assert=require('assert'),fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto');
 const root=process.env.VOXEL_ROOT||path.resolve(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');
@@ -49,7 +51,6 @@ const c=vm.createContext({console,performance,currentToolNum:1,blockEdges:null,b
  TOOL_CUT_COLORS:[[.9,.2,.1],[.1,.7,.9],[.3,.4,.5]],_stockRGB:()=>[.61,.62,.65],
  THREE:{BufferAttribute:class{constructor(a,n){this.array=a;this.itemSize=n;}},BufferGeometry:class{constructor(){this.attributes={};}setAttribute(n,a){this.attributes[n]=a;}}}});
 vm.runInContext(table('MC_EDGE_TABLE')+table('MC_TRI_TABLE'),c);vm.runInContext(read('core/voxel-cutting.js'),c);
-c.VX_COLLISION_RGB=c._stockRGB();
 const cutParts=[],meshParts=[],collisions=[];
 shapes.forEach(shape=>{
  const nx=50,ny=44,nz=30,grid=new Uint8Array(nx*ny*nz),cut=new Uint8Array(nx*ny*nz);
@@ -63,12 +64,12 @@ shapes.forEach(shape=>{
  }
  cutParts.push(grid,cut.map(v=>v===254?255:v));
  const g=c.vxBuildGeometryRange(0,nx-1,0,ny-1),part=c.vxBuildGeometryRange(32,nx-1,0,32);
- [g,part].forEach(q=>['position','normal','color'].forEach(n=>meshParts.push(q.attributes[n].array)));
+ [g,part].forEach(q=>['position','normal'].forEach(n=>meshParts.push(q.attributes[n].array)));
 });
 assert.ok(collisions.includes(0)&&collisions.includes(1),'collision sample covers both outcomes');
 const actual={worker:sha(workerParts),cut:sha(cutParts),mesh:sha(meshParts),collisions:sha([Uint8Array.from(collisions)])};
 if(process.env.PRINT){ console.log(JSON.stringify(actual)); process.exit(0); }
-const GOLDEN={worker:'39b2df809217a0fac633eb6e',cut:'f0759ae1c150640ecd512e34',mesh:'6d02894df28ecf249811a1ca',collisions:'23fed81c77a990f950731b23'};
+const GOLDEN={worker:'39b2df809217a0fac633eb6e',cut:'f0759ae1c150640ecd512e34',mesh:'3d04cbdfd380d85f8650f92d',collisions:'23fed81c77a990f950731b23'};
 assert.deepStrictEqual(actual,GOLDEN);
 
 // A reset must forget the column tops, or the next run would skip full stock.

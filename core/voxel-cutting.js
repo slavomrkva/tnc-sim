@@ -372,10 +372,14 @@ function vxBuildGeometryRange(cellX0,cellX1,cellY0,cellY1){
       var cutZ=Math.round(((paz+pbz+pcz)/3-VX.oz)/VX.dz);
       var isCut=0;
       if(cutX>=0&&cutX<nx&&cutY>=0&&cutY<ny&&cutZ>=0&&cutZ<nz) isCut=cut[cutZ*nxy+cutY*nx+cutX];
-      // A wall lies halfway between a solid and a removed voxel and may round to
-      // the solid one; a collision must show on every side of the cut.
-      if(!isCut && (cut[cell]===VX_COLLISION_CODE||cut[cell+1]===VX_COLLISION_CODE||cut[cell+nx]===VX_COLLISION_CODE||cut[cell+nx+1]===VX_COLLISION_CODE||
-        cut[cell+nxy]===VX_COLLISION_CODE||cut[cell+nxy+1]===VX_COLLISION_CODE||cut[cell+nxy+nx]===VX_COLLISION_CODE||cut[cell+nxy+nx+1]===VX_COLLISION_CODE)) isCut=VX_COLLISION_CODE;
+      // A surface lies exactly halfway between a solid and a removed voxel, so the
+      // rounding may pick the solid one. Then take the removed corner of the cell,
+      // as Refine does; a collision must show on every side of the cut.
+      if(!isCut) for(e=0;e<8;e++){
+        var cornerCut=cut[cell+(e&1)+(e&2?nx:0)+(e&4?nxy:0)];
+        if(cornerCut===VX_COLLISION_CODE){ isCut=cornerCut; break; }
+        if(!isCut) isCut=cornerCut;
+      }
       var rgb=vxCutRGB(isCut,stockColor);
       verts[v]=pax;verts[v+1]=pay;verts[v+2]=paz;
       verts[v+3]=pbx;verts[v+4]=pby;verts[v+5]=pbz;

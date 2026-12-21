@@ -24,10 +24,15 @@ in `NOTES.md`; this file is the short, human-readable history.
   cutting speed, feed per tooth, radius compensation and Q parameters.
 - The XY toolpath can be zoomed and moved, has a grid, shows the programmed
   contour beside the tool path, and is linked with the editor.
-- The 3D view can be cut open along X, Y or Z, has fixed views from top, front
-  and right, and Measure finds the diameter of a circle from three points.
+- A view cube in the top right corner of the 3D view turns with the part, as in
+  CAD programs. Click a side to look at it straight on, a corner to look from
+  that corner, the house for the isometric view. Below it you switch between perspective and orthographic.
+- The 3D view can be cut open along X, Y or Z, and Measure finds the diameter of
+  a circle from three points. The measuring results are now at the bottom right.
 - The simulator now warns when the shank or the holder touches the part and
   when a tool that cannot cut at its center plunges straight down.
+- Walls and floors cut within LCUTS now always show the tool's colour while the
+  program runs. Before, some of them stayed grey until Refine.
 - Some blocks that a TNC 640 rejects are now errors here too: `CHF` next to an
   arc, `RND` directly before `CT`, `Z` instead of `LIN_Z` in an arc block, and
   `M99` or `M89` while RL or RR is active.

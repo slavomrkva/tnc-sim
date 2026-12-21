@@ -348,7 +348,7 @@ function makeContext(){
   assert.ok(r3d.includes('camera.updateProjectionMatrix()'), 'updateProjectionMatrix preserved');
 
   const html = read('index.html');
-  for(const id of ['sectionBtn', 'sectionPanel', 'sectionSlider', 'sectionValue', 'viewBar', 'projToggle']){
+  for(const id of ['sectionBtn', 'sectionPanel', 'sectionSlider', 'sectionValue', 'viewCube', 'projToggle']){
     assert.ok(html.includes('id="' + id + '"'), 'index.html contains id=' + id);
   }
 }

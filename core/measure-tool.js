@@ -492,10 +492,6 @@ function renderMeasureOverlay(){
   var el = document.getElementById('measureOverlay');
   if(!el) return;
   if(!measureMode){ el.style.display='none'; return; }
-  // Keep the panel below the complete (possibly wrapped) canvas button row.
-  // A fixed top:10px made it overlap BLKFORM on narrow/mobile screens.
-  var topButtons=document.getElementById('canvasTopButtons');
-  if(topButtons) el.style.top=(topButtons.offsetTop+topButtons.offsetHeight+6)+'px';
   el.style.display='block';
   var trPt = typeof _simTr==='function' ? _simTr('measure.point', 'Point') : 'Point';
   var trDist = typeof _simTr==='function' ? _simTr('measure.dist', 'Distance') : 'Distance';

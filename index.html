@@ -392,26 +392,40 @@ END PGM PROGRAM MM</textarea>
           <span id="refineSpinner" style="display:inline-block;width:11px;height:11px;border:2px solid rgba(74,158,255,.3);border-top-color:rgba(74,158,255,1);border-radius:50%;animation:refine-spin 0.7s linear infinite;"></span>
           <span id="refineIndicatorText" data-i18n="refine.indicator">Refining mesh&hellip;</span>
         </div>
-        <div id="measureOverlay" style="position:absolute;top:48px;right:10px;z-index:6;background:rgba(14,16,20,.85);border:1px solid var(--border);border-radius:6px;padding:8px 12px;font-family:var(--mono);font-size:11px;color:var(--text2);display:none;min-width:180px;max-width:calc(100% - 20px);"></div>
-        <div id="sectionPanel" style="display:none;">
-          <div class="sec-row">
-            <button type="button" class="active" data-section-axis="x" aria-pressed="true" onclick="setSectionAxis('x')">X</button>
-            <button type="button" data-section-axis="y" aria-pressed="false" onclick="setSectionAxis('y')">Y</button>
-            <button type="button" data-section-axis="z" aria-pressed="false" onclick="setSectionAxis('z')">Z</button>
-            <button type="button" id="sectionFlipBtn" aria-pressed="false" onclick="flipSection()" title="Flip kept side" data-i18n-title="section.flipTitle" data-i18n="section.flip">Flip</button>
-          </div>
-          <div class="sec-row">
-            <input id="sectionSlider" type="range" min="-50" max="50" step="0.1" value="0" oninput="setSectionPos(this.value)">
-            <span id="sectionValue">0.0 mm</span>
+        <div id="viewDock">
+          <div id="measureOverlay" style="background:rgba(14,16,20,.85);border:1px solid var(--border);border-radius:6px;padding:8px 12px;font-family:var(--mono);font-size:11px;color:var(--text2);display:none;min-width:180px;max-width:100%;"></div>
+          <div id="sectionPanel" style="display:none;">
+            <div class="sec-row">
+              <button type="button" class="active" data-section-axis="x" aria-pressed="true" onclick="setSectionAxis('x')">X</button>
+              <button type="button" data-section-axis="y" aria-pressed="false" onclick="setSectionAxis('y')">Y</button>
+              <button type="button" data-section-axis="z" aria-pressed="false" onclick="setSectionAxis('z')">Z</button>
+              <button type="button" id="sectionFlipBtn" aria-pressed="false" onclick="flipSection()" title="Flip kept side" data-i18n-title="section.flipTitle" data-i18n="section.flip">Flip</button>
+            </div>
+            <div class="sec-row">
+              <input id="sectionSlider" type="range" min="-50" max="50" step="0.1" value="0" oninput="setSectionPos(this.value)">
+              <span id="sectionValue">0.0 mm</span>
+            </div>
           </div>
         </div>
-        <div id="viewBar" data-help="view-presets">
-          <button type="button" onclick="setViewPreset('top')" title="Top view (+Z)" data-i18n-title="view3d.topTitle" data-i18n="view3d.top">TOP</button>
-          <button type="button" onclick="setViewPreset('front')" title="Front view (-Y)" data-i18n-title="view3d.frontTitle" data-i18n="view3d.front">FRONT</button>
-          <button type="button" onclick="setViewPreset('right')" title="Right view (+X)" data-i18n-title="view3d.rightTitle" data-i18n="view3d.right">RIGHT</button>
-          <button type="button" onclick="setViewPreset('iso')" title="Isometric view" data-i18n-title="view3d.isoTitle">ISO</button>
-          <span class="vbar-sep" aria-hidden="true"></span>
-          <button type="button" id="projToggle" aria-pressed="false" onclick="toggleProjection()" title="Switch between perspective and orthographic projection" data-i18n-title="view3d.projTitle" data-i18n="view3d.persp">Persp</button>
+        <div id="viewCube" role="group" aria-label="View cube" data-i18n-aria="view3d.cube" data-help="view-presets">
+          <div class="vc-stage">
+            <div class="vc-cube" id="viewCubeBox">
+              <button type="button" data-face="top" onclick="setViewPreset('top')" title="Top view (+Z)" data-i18n-title="view3d.topTitle" data-i18n="view3d.top">TOP</button>
+              <button type="button" data-face="front" onclick="setViewPreset('front')" title="Front view (-Y)" data-i18n-title="view3d.frontTitle" data-i18n="view3d.front">FRONT</button>
+              <button type="button" data-face="right" onclick="setViewPreset('right')" title="Right view (+X)" data-i18n-title="view3d.rightTitle" data-i18n="view3d.right">RIGHT</button>
+              <button type="button" data-face="back" onclick="setViewPreset('back')" title="Back view (+Y)" data-i18n-title="view3d.backTitle" data-i18n="view3d.back">BACK</button>
+              <button type="button" data-face="left" onclick="setViewPreset('left')" title="Left view (-X)" data-i18n-title="view3d.leftTitle" data-i18n="view3d.left">LEFT</button>
+              <button type="button" data-face="bottom" onclick="setViewPreset('bottom')" title="Bottom view (-Z)" data-i18n-title="view3d.bottomTitle" data-i18n="view3d.bottom">BOTTOM</button>
+            </div>
+            <button type="button" class="vc-arrow" data-dir="up" onclick="viewCubeStep('up')" title="Side above" data-i18n-title="view3d.upTitle"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 2 9 8H1z" fill="currentColor"/></svg></button>
+            <button type="button" class="vc-arrow" data-dir="down" onclick="viewCubeStep('down')" title="Side below" data-i18n-title="view3d.downTitle"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 8 1 2h8z" fill="currentColor"/></svg></button>
+            <button type="button" class="vc-arrow" data-dir="toLeft" onclick="viewCubeStep('toLeft')" title="Side to the left" data-i18n-title="view3d.toLeftTitle"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5 8 1v8z" fill="currentColor"/></svg></button>
+            <button type="button" class="vc-arrow" data-dir="toRight" onclick="viewCubeStep('toRight')" title="Side to the right" data-i18n-title="view3d.toRightTitle"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M8 5 2 9V1z" fill="currentColor"/></svg></button>
+          </div>
+          <div class="vc-bar">
+            <button type="button" id="viewHomeBtn" onclick="setViewPreset('iso')" title="Isometric view" data-i18n-title="view3d.isoTitle"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 7.5 8 2.5l6 5M3.8 6.3V13h8.4V6.3"/></svg></button>
+            <button type="button" id="projToggle" aria-pressed="false" onclick="toggleProjection()" title="Switch between perspective and orthographic projection" data-i18n-title="view3d.projTitle" data-i18n="view3d.persp">Persp</button>
+          </div>
         </div>
       </div>
       <div class="scrubber-bar" id="scrubberBar">

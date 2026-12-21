@@ -320,25 +320,29 @@ function setViewPreset(name){
   }
 
   var px, py, pz, dUse, fitHalfH;
-  if(name === 'top' || name === 'front' || name === 'right'){
-    var spanX = name === 'right' ? d : w;
-    var spanY = name === 'top' ? d : h;
-    var spanZ = name === 'top' ? h : (name === 'front' ? d : w);
+  if(VIEW_CUBE_NEXT[name]){
+    var alongX = name === 'right' || name === 'left', alongZ = name === 'top' || name === 'bottom';
+    var spanX = alongX ? d : w;
+    var spanY = alongZ ? d : h;
+    var spanZ = alongZ ? h : (alongX ? w : d);
     fitHalfH = Math.max(10, Math.max(spanY * 0.5, (spanX * 0.5) / aspect) * 1.35);
     var fitDist = fitHalfH / tanHalf + spanZ * 0.5;
     dUse = camera.isOrthographicCamera ? Math.max(fitDist, dist) : fitDist;
-    if(name === 'top'){
-      // Slight -Y offset avoids the Z+ pole singularity so X+ is right and Y+ is up.
-      px = cx; py = cy - dUse * 1e-4; pz = cz + dUse;
-    } else if(name === 'front'){
-      px = cx; py = cy - dUse; pz = cz;
-    } else {
-      px = cx + dUse; py = cy; pz = cz;
-    }
+    px = cx; py = cy; pz = cz;
+    if(alongZ){
+      // Slight -Y offset avoids the pole singularity: X+ is right in both views, up
+      // is Y+ from the top and Y- from the bottom.
+      py -= dUse * 1e-4; pz += name === 'top' ? dUse : -dUse;
+    } else if(alongX) px += name === 'right' ? dUse : -dUse;
+    else py += name === 'back' ? dUse : -dUse;
   } else {
+    // ISO, or the view from a corner of the cube [sx, sy, sz] straight along the
+    // cube's diagonal, at the same distance as ISO.
+    var corner = Array.isArray(name), s = corner ? name : [1, -1, 1], k = corner ? [1, 1, 1] : [0.8, 1, 0.7];
     dUse = Math.sqrt(0.8*0.8 + 1 + 0.7*0.7) * dist;
     fitHalfH = dUse * tanHalf;
-    px = cx + dist * 0.8; py = cy - dist; pz = cz + dist * 0.7;
+    var along = dUse / Math.sqrt(k[0]*k[0] + k[1]*k[1] + k[2]*k[2]);
+    px = cx + along * k[0] * s[0]; py = cy + along * k[1] * s[1]; pz = cz + along * k[2] * s[2];
   }
 
   if(typeof controls !== 'undefined' && controls) controls.target.set(cx, cy, cz);
@@ -415,6 +419,138 @@ function toggleProjection(){
   camera.updateMatrixWorld();
   _updateProjToggleUI();
   _sectionRepaint();
+}
+
+// ── View cube ───────────────────────────────────────────────────────────
+// A CSS cube in the top right corner that turns with the camera, as in CAD programs.
+// A face calls setViewPreset(). Head-on only one face is visible, so arrows around
+// the cube then lead to the neighbours listed here.
+var VIEW_CUBE_NEXT = {
+  top:    {up:'back',  down:'front',  toLeft:'left',  toRight:'right'},
+  bottom: {up:'front', down:'back',   toLeft:'left',  toRight:'right'},
+  front:  {up:'top',   down:'bottom', toLeft:'left',  toRight:'right'},
+  right:  {up:'top',   down:'bottom', toLeft:'front', toRight:'back'},
+  back:   {up:'top',   down:'bottom', toLeft:'right', toRight:'left'},
+  left:   {up:'top',   down:'bottom', toLeft:'back',  toRight:'front'}
+};
+// Each face in world axes: towards the viewer (n), right (r) and up (u) as its text
+// reads, matching the transforms in styles.css.
+var VIEW_CUBE_FACES = {
+  top:    {n:[0,0,1],  r:[1,0,0],  u:[0,1,0]},
+  bottom: {n:[0,0,-1], r:[1,0,0],  u:[0,-1,0]},
+  front:  {n:[0,-1,0], r:[1,0,0],  u:[0,0,1]},
+  back:   {n:[0,1,0],  r:[-1,0,0], u:[0,0,1]},
+  right:  {n:[1,0,0],  r:[0,1,0],  u:[0,0,1]},
+  left:   {n:[-1,0,0], r:[0,-1,0], u:[0,0,1]}
+};
+var _viewCubeFace = '', _viewCubeCss = '';
+
+// Cube corner [sx, sy, sz] at the corner of a face: h = -1 left / +1 right, v = -1
+// bottom / +1 top as the face's text reads. Each corner sits on three faces.
+function viewCubeCorner(face, h, v){
+  var f = VIEW_CUBE_FACES[face];
+  return [0, 1, 2].map(function(i){ return f.n[i] + h * f.r[i] + v * f.u[i]; });
+}
+
+// World -> camera rotation of the camera quaternion as CSS matrix3d values. CSS has
+// Y down, so the Y row and the Y column change sign.
+function viewCubeMatrix(q){
+  var x = q.x, y = q.y, z = q.z, w = q.w;
+  return [1-2*(y*y+z*z), -2*(x*y-z*w), 2*(x*z+y*w), 0,
+          -2*(x*y+z*w), 1-2*(x*x+z*z), -2*(y*z-x*w), 0,
+          2*(x*z-y*w), -2*(y*z+x*w), 1-2*(x*x+y*y), 0,
+          0, 0, 0, 1];
+}
+
+// Side of the stock the camera looks at head-on (within 2.5 degrees), or ''.
+function viewCubeFace(q){
+  var m = viewCubeMatrix(q), lim = 0.999;
+  if(m[10] > lim) return 'top';
+  if(m[10] < -lim) return 'bottom';
+  if(m[6] > lim) return 'front';
+  if(m[6] < -lim) return 'back';
+  if(m[2] > lim) return 'right';
+  if(m[2] < -lim) return 'left';
+  return '';
+}
+
+function viewCubeStep(dir){
+  var next = VIEW_CUBE_NEXT[_viewCubeFace];
+  if(next) setViewPreset(next[dir]);
+}
+
+// Called for every painted frame; touches the page only when the camera has turned.
+function _viewCubeSync(){
+  if(typeof document === 'undefined' || !camera || !camera.quaternion) return;
+  var css = 'matrix3d(' + viewCubeMatrix(camera.quaternion).map(function(v){ return v.toFixed(5); }).join() + ')';
+  if(css === _viewCubeCss) return;
+  var box = document.getElementById('viewCubeBox'), root = document.getElementById('viewCube');
+  if(!box || !root) return;
+  _viewCubeCss = css;
+  box.style.transform = css;
+  _viewCubeFace = viewCubeFace(camera.quaternion);
+  root.classList.toggle('head-on', !!_viewCubeFace);
+}
+
+// The buttons in the top row wrap and change with the language and the state, so the
+// cube moves below those that would reach under it (phones, narrow 3D pane). It hides
+// in a pane too low for it, as on a phone held sideways.
+function _viewCubeLayout(){
+  var root = document.getElementById('viewCube'), bar = document.getElementById('canvasTopButtons');
+  if(!root || !bar || !root.offsetWidth) return;
+  var left = root.getBoundingClientRect().left, pane = root.parentElement.getBoundingClientRect(), low = 0;
+  for(var i=0; i<bar.children.length; i++){
+    var r = bar.children[i].getBoundingClientRect();
+    if(r.width && r.right > left) low = Math.max(low, r.bottom - pane.top);
+  }
+  root.style.top = low ? Math.round(low) + 'px' : '';
+  root.style.visibility = low + root.offsetHeight > pane.height ? 'hidden' : '';
+}
+
+// A corner is one piece: the mouse on any of its three squares lights all three.
+// Touch has no hover, so a tap only turns the view.
+function _viewCubeHot(list, e, on){
+  if(e && e.pointerType && e.pointerType !== 'mouse') return;
+  list.forEach(function(b){ b.classList.toggle('hot', on); });
+}
+
+// Four corner buttons on every face, slightly above it; they turn the view to look
+// from that corner, as in CAD programs.
+function _viewCubeCorners(){
+  var box = document.getElementById('viewCubeBox');
+  if(!box || box.querySelector('.vc-corners')) return;
+  var title = typeof _simTr === 'function' ? _simTr('view3d.cornerTitle', 'View from this corner') : 'View from this corner';
+  var same = {};
+  Object.keys(VIEW_CUBE_FACES).forEach(function(face){
+    var layer = document.createElement('div');
+    layer.className = 'vc-corners';
+    layer.setAttribute('data-face', face);
+    [-1, 1].forEach(function(v){ [-1, 1].forEach(function(h){
+      var b = document.createElement('button'), corner = viewCubeCorner(face, h, v);
+      b.type = 'button';
+      b.className = 'vc-corner';
+      b.setAttribute('data-h', h); b.setAttribute('data-v', v);
+      b.setAttribute('data-corner', corner.join());
+      b.title = title; b.setAttribute('aria-label', title); b.setAttribute('data-i18n-title', 'view3d.cornerTitle');
+      var key = corner.join(), list = same[key] = same[key] || [];
+      list.push(b);
+      b.onclick = function(){ setViewPreset(corner); };
+      b.onpointerenter = function(e){ _viewCubeHot(list, e, true); };
+      b.onpointerleave = function(e){ _viewCubeHot(list, e, false); };
+      layer.appendChild(b);
+    }); });
+    box.appendChild(layer);
+  });
+}
+
+function _viewCubeInit(){
+  _viewCubeCorners();
+  var root = document.getElementById('viewCube'), bar = document.getElementById('canvasTopButtons');
+  if(!root || !bar || typeof ResizeObserver !== 'function') return;
+  var ro = new ResizeObserver(_viewCubeLayout);
+  ro.observe(root);
+  ro.observe(root.parentElement);
+  for(var i=0; i<bar.children.length; i++) ro.observe(bar.children[i]);
 }
 
 // ── Edge lines (GitHub #50) ─────────────────────────────────────────────
@@ -744,6 +880,7 @@ function _edges3dPass(){
 // The only way the 3D view is painted: scene, then edge lines on top (pass 3).
 function render3dFrame(){
   _sectionSync();
+  _viewCubeSync();
   var withEdges = false;
   if(EDGES3D.on && !EDGES3D.failed){
     try{ withEdges = _edges3dPass(); }
@@ -886,6 +1023,7 @@ function init3D(){
   scene.add(rapidBuf.seg);
 
   window.addEventListener('resize', function(){ onResize(); syncScrollToLineNums(); });
+  _viewCubeInit();
 }
 
 function _showRefineIndicator(text){

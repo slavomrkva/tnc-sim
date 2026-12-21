@@ -664,8 +664,8 @@ function switchView(v){
   var _refineBtn  = document.getElementById('refineBtnCanvas');
   if(_measureBtn) _measureBtn.style.visibility = v==='3d'?'visible':'hidden';
   if(_sectionBtn) _sectionBtn.style.visibility = v==='3d'?'visible':'hidden';
-  var _viewBar = document.getElementById('viewBar');
-  if(_viewBar) _viewBar.style.display = v==='3d'?'':'none';
+  var _viewCube = document.getElementById('viewCube');
+  if(_viewCube) _viewCube.style.display = v==='3d'?'':'none';
   var _sectionPanel = document.getElementById('sectionPanel');
   if(_sectionPanel) _sectionPanel.style.display = (v==='3d' && typeof SECTION!=='undefined' && SECTION && SECTION.on) ? '' : 'none';
   var _measureOv = document.getElementById('measureOverlay');

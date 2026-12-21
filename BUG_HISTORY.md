@@ -15,6 +15,42 @@ Newest first.
 
 ---
 
+## C69 — Cut walls and floors stayed in the stock color during the run
+**Repo:** web `tnc-sim` v1.016 (`core/voxel-cutting.js`). **Fixed:** 2026-12-20.
+The shared file has the same code in Android; port pending.
+
+### Symptom
+Reported by the owner as "the cut is not colored when the tool takes more
+material". The same wall was colored at one radial engagement and grey at
+another (D10, 5 mm deep: 4 mm colored, 4.5 mm grey, 5 mm colored). Walls facing
+-X and -Y were grey almost always, floors at some depths. Refine fixed it.
+
+### Root cause
+Not a limit of the colored thickness. A live surface lies exactly halfway
+between a solid and a removed voxel. `vxBuildGeometryRange()` rounded the
+triangle center to one voxel and read its cut code, so floating-point noise
+decided between the tool color and the solid voxel without a color. The
+fallback to the corners of the cell existed only for the collision color.
+
+### Fix
+Without a code at the rounded voxel, the triangle takes the code of a removed
+corner of its cell, as Refine does; a collision corner wins. Shape, warnings
+and `VX.cut` are unchanged.
+
+### Rejected
+Coloring stock removed above `LCUTS` too (code 255, mainly a full ball nose
+with its automatic LCUTS = R2). That was the first guess, but the owner wants
+the color to end at LCUTS: cutting deeper is a mistake.
+
+### Verification
+`tests/cut-surface-color.test.js` (fails without the fix): every side at
+several engagements, floors, fronts, an arc, a finishing pass, LCUTS and
+live against Refine. `voxel-fast-path.test.js` had pinned the old colors; it
+now pins only positions and normals, with the hash taken from v1.012. Mesh time
+unchanged. Also checked in the browser.
+
+---
+
 ## C68 — Step Back did nothing after a program with M30 had finished
 **Repo:** web `tnc-sim` v1.016 (`core/sim-controls.js`). **Fixed:** 2026-12-20,
 before the Step Back button was released.

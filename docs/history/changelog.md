@@ -1319,9 +1319,22 @@ History through v0.845 is preserved in
 - XY toolpath: zoom, pan, adaptive grid, datum, tool colours, nominal contour
   (`prog.nominalSub`), cutter circle and selection in both directions with the
   editor.
-- 3D: cross-section in X, Y and Z including the edge pass, view presets,
-  Ortho/Persp, Circle diameter from three points, snapping to programmed
-  floors in Measure.
+- 3D: cross-section in X, Y and Z including the edge pass, Ortho/Persp, Circle
+  diameter from three points, snapping to programmed floors in Measure.
+- View cube (`#viewCube`, owner's request, replaces a first preset bar that was
+  never released): a CSS 3D cube turned by `_viewCubeSync()` from the camera
+  quaternion in `render3dFrame()`, about 2 us per frame and no extra WebGL.
+  Faces call `setViewPreset()`, now for all six sides. Corner buttons
+  (`_viewCubeCorners()`, four per face) pass a corner `[sx, sy, sz]` to
+  `setViewPreset()`, which looks straight along the cube's diagonal at the ISO
+  distance (owner's choice); the house keeps the ISO angle.
+  The three squares of one corner light up together under the mouse
+  (`_viewCubeHot()`), so the corner reads as one piece.
+  Head-on only one face is visible, so four arrows lead to the neighbours in
+  `VIEW_CUBE_NEXT`.
+  `_viewCubeLayout()` keeps it below canvas buttons that would reach under it
+  and hides it in a pane lower than the cube. The measuring results moved to
+  `#viewDock` at the bottom right, above the section panel.
 - Contours and flow: `RND` next to arcs (`_rndFit`), `IX`/`IY` and `LIN_Z` in
   C, CR and CT, `CYCL CALL POS`, M89, `FN 9` to `FN 12`. `expandLblLines()` is
   now an interpreter. New errors as on the control: `CHF` next to an arc, `RND`
@@ -1334,7 +1347,10 @@ History through v0.845 is preserved in
   definition and replace Q200, Q203 and Q204 of the active cycle (NOTES rule
   26). `RCUTS` stays the number of center-cutting teeth, so the plunging helix
   uses the effective tool radius.
-- Seven new regression files; all 67 Node test files pass. Programs without
+- Live mesh: a wall or floor triangle without a cut code at its rounded center
+  takes the code of a removed corner of its cell. Before, rounding left cut
+  surfaces in the stock color until Refine, depending on their position (C69).
+- Nine new regression files; all 69 Node test files pass. Programs without
   the new functions give the same segments and diagnostics as before in one-off
   comparisons (3144 before/after transformations, 709 before/after pockets).
 - Not checked: a real phone (only a 375 px window in desktop Chromium), a real

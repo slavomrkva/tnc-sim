@@ -143,8 +143,7 @@ html[data-theme="light"] #nominalToggle,
 html[data-theme="light"] #fit2dBtn,
 html[data-theme="light"] #toolLegend,
 html[data-theme="light"] #measureOverlay,
-html[data-theme="light"] #sectionPanel,
-html[data-theme="light"] #viewBar{
+html[data-theme="light"] #sectionPanel{
   background:rgba(38,40,43,0.86) !important;
   color:#edeef0 !important;
   box-shadow:0 1px 6px rgba(0,0,0,0.18);
@@ -1342,8 +1341,7 @@ html[data-theme="light"].ui-shell #nominalToggle,
 html[data-theme="light"].ui-shell #fit2dBtn,
 html[data-theme="light"].ui-shell #toolLegend,
 html[data-theme="light"].ui-shell #measureOverlay,
-html[data-theme="light"].ui-shell #sectionPanel,
-html[data-theme="light"].ui-shell #viewBar{background:rgba(255,255,255,.94) !important;color:#15171a !important;border-color:#9a9ea5 !important;box-shadow:0 1px 4px rgba(0,0,0,.16);}
+html[data-theme="light"].ui-shell #sectionPanel{background:rgba(255,255,255,.94) !important;color:#15171a !important;border-color:#9a9ea5 !important;box-shadow:0 1px 4px rgba(0,0,0,.16);}
 
 /* Light theme, second pass: mid-grey chrome so panels, white controls and the
    white editor are clearly distinct without going back to black blocks. */
@@ -1611,13 +1609,47 @@ html[data-theme="light"] .sim-q-empty{color:#50545a;}
 html[data-theme="light"] .v2d-coords{background:rgba(255,255,255,.92);border-color:#9a9ea5;color:#1f2328;}
 html[data-theme="light"] #nominalToggle.active{border-color:#b45309 !important;color:#b45309 !important;}
 
-/* ── M4: 3D cross-section panel & view preset bar ── */
-#viewBar{position:absolute;bottom:36px;right:10px;z-index:6;display:flex;align-items:center;gap:3px;padding:3px 4px;border:1px solid var(--border);border-radius:6px;background:rgba(14,16,20,.78);backdrop-filter:blur(4px);font-family:var(--mono);max-width:calc(100% - 20px);flex-wrap:wrap;}
-#viewBar button{font-family:var(--mono);font-size:10px;line-height:1.2;padding:3px 6px;border:1px solid transparent;border-radius:4px;background:transparent;color:var(--text3);cursor:pointer;white-space:nowrap;}
-#viewBar button:hover{color:var(--text);background:rgba(255,255,255,.07);}
-#viewBar button.active{border-color:var(--accent);color:var(--accent);}
-#viewBar .vbar-sep{width:1px;height:14px;background:var(--border);margin:0 2px;flex-shrink:0;}
-#sectionPanel{position:absolute;bottom:72px;right:10px;z-index:6;width:220px;max-width:calc(100% - 20px);padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:rgba(14,16,20,.85);color:var(--text2);backdrop-filter:blur(4px);font-family:var(--mono);font-size:10px;box-sizing:border-box;}
+/* ── M4: 3D cross-section panel, measuring results and view cube ── */
+#viewDock{position:absolute;bottom:36px;right:10px;z-index:6;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:6px;max-width:calc(100% - 20px);max-height:max(130px,calc(100% - 195px));pointer-events:none;}
+#viewDock > *{pointer-events:auto;flex-shrink:0;}
+#measureOverlay{flex-shrink:1 !important;min-height:60px;overflow-y:auto;}
+/* Faces are placed in world axes (X right, Y up, Z towards the viewer = top view);
+   _viewCubeSync() in core/render3d.js turns the whole cube with the camera. */
+#viewCube{--vc:56px;position:absolute;top:2px;right:8px;z-index:6;width:calc(var(--vc) + 46px);display:flex;flex-direction:column;align-items:center;pointer-events:none;}
+#viewCube button{pointer-events:auto;min-height:0;min-width:0;margin:0;cursor:pointer;display:flex;align-items:center;justify-content:center;}
+.vc-stage{position:relative;width:100%;height:calc(var(--vc) + 46px);display:flex;align-items:center;justify-content:center;perspective:480px;}
+.vc-cube{position:relative;width:var(--vc);height:var(--vc);transform-style:preserve-3d;}
+.vc-cube > button{position:absolute;inset:0;width:100%;height:100%;padding:0;border:1px solid #8d99a5;border-radius:3px;background:#2b323a;color:#e3e9ee;font-family:var(--sans);font-size:calc(var(--vc) * .19);font-weight:600;line-height:1;-webkit-backface-visibility:hidden;backface-visibility:hidden;}
+.vc-cube [data-face="top"]{transform:translateZ(calc(var(--vc) / 2));}
+.vc-cube > button[data-face="top"]{background:#3a444e;}
+.vc-cube [data-face="bottom"]{transform:rotateX(180deg) translateZ(calc(var(--vc) / 2));}
+.vc-cube [data-face="front"]{transform:rotateX(-90deg) translateZ(calc(var(--vc) / 2));}
+.vc-cube [data-face="right"]{transform:rotateZ(-90deg) rotateX(-90deg) translateZ(calc(var(--vc) / 2));}
+.vc-cube [data-face="back"]{transform:rotateZ(180deg) rotateX(-90deg) translateZ(calc(var(--vc) / 2));}
+.vc-cube [data-face="left"]{transform:rotateZ(90deg) rotateX(-90deg) translateZ(calc(var(--vc) / 2));}
+/* Corner buttons lie 1px above their face; the three of one corner light up together
+   under the mouse (class hot). */
+.vc-corners{position:absolute;inset:0;pointer-events:none;transform-style:preserve-3d;}
+#viewCube .vc-corner{position:absolute;width:30%;height:30%;padding:0;pointer-events:auto;border:0;border-radius:2px;background:transparent;transform:translateZ(1px);-webkit-backface-visibility:hidden;backface-visibility:hidden;}
+.vc-corner[data-h="-1"]{left:0;} .vc-corner[data-h="1"]{right:0;}
+.vc-corner[data-v="1"]{top:0;} .vc-corner[data-v="-1"]{bottom:0;}
+@media (hover:hover){
+  .vc-cube > button:hover{background:#0f766e !important;color:#fff !important;}
+  #viewCube .vc-corner:hover, #viewCube .vc-corner.hot{background:rgba(20,184,166,.9);}
+}
+#viewCube .vc-arrow{position:absolute;display:none;width:22px;height:22px;padding:0;border:0;border-radius:4px;background:transparent;color:#aab4be;}
+#viewCube.head-on .vc-arrow{display:flex;}
+#viewCube .vc-arrow:hover{color:#fff;background:rgba(255,255,255,.12);}
+.vc-arrow[data-dir="up"]{top:0;left:calc(50% - 11px);}
+.vc-arrow[data-dir="down"]{bottom:0;left:calc(50% - 11px);}
+.vc-arrow[data-dir="toLeft"]{left:0;top:calc(50% - 11px);}
+.vc-arrow[data-dir="toRight"]{right:0;top:calc(50% - 11px);}
+.vc-bar{display:flex;align-items:stretch;border:1px solid var(--border);border-radius:6px;background:rgba(14,16,20,.78);overflow:hidden;}
+.vc-bar button{height:24px;padding:0 8px;border:0;background:transparent;color:var(--text3);font-family:var(--mono);font-size:10px;line-height:1;white-space:nowrap;}
+.vc-bar button + button{border-left:1px solid var(--border);}
+.vc-bar button:hover{color:var(--text);background:rgba(255,255,255,.07);}
+.vc-bar button.active{color:var(--accent);}
+#sectionPanel{width:220px;max-width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:rgba(14,16,20,.85);color:var(--text2);backdrop-filter:blur(4px);font-family:var(--mono);font-size:10px;box-sizing:border-box;}
 #sectionPanel .sec-row{display:flex;align-items:center;gap:4px;}
 #sectionPanel .sec-row + .sec-row{margin-top:6px;}
 #sectionPanel button{font-family:var(--mono);font-size:10px;padding:2px 7px;border:1px solid var(--border);border-radius:4px;background:transparent;color:var(--text3);cursor:pointer;}
@@ -1625,20 +1657,22 @@ html[data-theme="light"] #nominalToggle.active{border-color:#b45309 !important;c
 #sectionFlipBtn{margin-left:auto;}
 #sectionSlider{flex:1;min-width:0;accent-color:var(--accent);cursor:pointer;}
 #sectionValue{min-width:56px;text-align:right;font-variant-numeric:tabular-nums;color:var(--text2);white-space:nowrap;}
-html[data-theme="light"] #viewBar button{color:#d5d8de;}
-html[data-theme="light"] #viewBar button:hover{color:#fff;background:rgba(255,255,255,.12);}
-html[data-theme="light"] #viewBar button.active{border-color:var(--accent);color:var(--accent);}
+html[data-theme="light"] .vc-cube > button{border-color:#7b828a;background:#e9ebee;color:#23272b;}
+html[data-theme="light"] .vc-cube > button[data-face="top"]{background:#ffffff;}
+html[data-theme="light"] #viewCube .vc-arrow{color:#4a5057;}
+html[data-theme="light"] #viewCube .vc-arrow:hover{color:#111315;background:rgba(0,0,0,.1);}
+html[data-theme="light"] .vc-bar{background:rgba(255,255,255,.94);border-color:#9a9ea5;box-shadow:0 1px 4px rgba(0,0,0,.16);}
+html[data-theme="light"] .vc-bar button{color:#2c3036;}
+html[data-theme="light"] .vc-bar button + button{border-left-color:#c2c6cc;}
+html[data-theme="light"] .vc-bar button:hover{color:#15171a;background:rgba(0,0,0,.06);}
+html[data-theme="light"] .vc-bar button.active{color:#0b6f64;}
 html[data-theme="light"] #sectionPanel button{color:#d5d8de;border-color:rgba(255,255,255,.22);}
 html[data-theme="light"] #sectionPanel button.active{border-color:var(--accent);background:var(--accent);color:#fff;}
 html[data-theme="light"] #sectionValue{color:#edeef0;}
-html[data-theme="light"].ui-shell #viewBar button{color:#2c3036;}
-html[data-theme="light"].ui-shell #viewBar button:hover{color:#15171a;background:rgba(0,0,0,.06);}
-html[data-theme="light"].ui-shell #viewBar button.active{border-color:var(--accent);color:var(--accent);}
 html[data-theme="light"].ui-shell #sectionPanel button{color:#2c3036;border-color:#c2c6cc;}
 html[data-theme="light"].ui-shell #sectionPanel button.active{border-color:var(--accent);background:var(--accent);color:#fff;}
 html[data-theme="light"].ui-shell #sectionValue{color:#15171a;}
 @media (max-width:600px){
-  #viewBar{padding:2px 3px;gap:2px;}
-  #viewBar button{padding:3px 5px;font-size:9.5px;}
-  #sectionPanel{bottom:70px;width:205px;}
+  #viewCube{--vc:48px;}
+  #sectionPanel{width:205px;}
 }
