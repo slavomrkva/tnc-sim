@@ -95,6 +95,31 @@ var CYCLES = [
     ]
   },
   {
+    num: 206,
+    name: 'Tapping',
+    desc: 'Taps with a floating tap holder at Q206; pitch = Q206 / S, M3 = right-hand, M4 = left-hand thread.',
+    params: [
+      {q:'Q200', def:'+2',    name:'Safety clearance',     unit:'mm',      desc:'Incremental distance above surface for rapid approach (guide value: 4 x pitch)'},
+      {q:'Q201', def:'-18',   name:'Thread depth',         unit:'mm',      desc:'Thread depth — negative (e.g. -18)'},
+      {q:'Q206', def:'+150',  name:'Feed rate — plunge',   unit:'mm/min',  desc:'Tapping feed = S × pitch (FAUTO = feed of the TOOL CALL)'},
+      {q:'Q211', def:'+0',    name:'Dwell time at depth',  unit:'s',       desc:'Seconds at the bottom before the spindle reverses (0 to 0.5 s)'},
+      {q:'Q203', def:'+0',    name:'Surface coordinate',   unit:'mm',      desc:'Absolute Z coordinate of workpiece surface'},
+      {q:'Q204', def:'+50',   name:'2nd safety clearance', unit:'mm',      desc:'Incremental Z height for final retract after cycle'},
+    ]
+  },
+  {
+    num: 207,
+    name: 'Rigid Tapping',
+    desc: 'Taps without a floating tap holder in one pass. Feed = pitch × RPM.',
+    params: [
+      {q:'Q200', def:'+2',    name:'Safety clearance',     unit:'mm',      desc:'Incremental distance above surface for rapid approach'},
+      {q:'Q201', def:'-18',   name:'Thread depth',         unit:'mm',      desc:'Thread depth — negative (e.g. -18)'},
+      {q:'Q239', def:'+1.25', name:'Thread pitch',         unit:'mm',      desc:'Pitch of thread — positive = right-hand, negative = left-hand'},
+      {q:'Q203', def:'+0',    name:'Surface coordinate',   unit:'mm',      desc:'Absolute Z coordinate of workpiece surface'},
+      {q:'Q204', def:'+50',   name:'2nd safety clearance', unit:'mm',      desc:'Incremental Z height for final retract after cycle'},
+    ]
+  },
+  {
     num: 209,
     name: 'Tapping with Chip Breaking',
     desc: 'Taps a thread with periodic chip breaking retract. Feed = pitch × RPM.',

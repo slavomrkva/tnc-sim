@@ -17,6 +17,10 @@ in `NOTES.md`; this file is the short, human-readable history.
 - New drilling cycles: universal drilling (203) and universal pecking (205)
   with smaller infeeds, chip breaking and dwell times, and centering (240) to a
   depth or a diameter. The tool table has a new NC spot drill T9 (Ø12, 90°).
+- New tapping cycles: tapping with a floating tap holder (206) and rigid
+  tapping (207). Like the control, 206 takes the thread hand from M3/M4 and the
+  pitch from Q206 / S; the simulator warns when the spindle is off or the pitch
+  does not match the tap.
 - Coordinate transformations: datum shift (`CYCL DEF 7`), mirroring (8),
   rotation (10) and preset (247). They also apply to cycles and to RL/RR.
 - `RND` now works next to arcs, `C`, `CR` and `CT` accept incremental `IX`/`IY`

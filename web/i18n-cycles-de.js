@@ -13,6 +13,8 @@
     203: 'Universal-Bohren',
     205: 'Universal-Tiefbohren',
     240: 'Zentrieren',
+    206: 'Gewindebohren',
+    207: 'Gewindebohren ohne Ausgleichsfutter',
     209: 'Gewindebohren mit Spanbruch',
     208: 'Bohrfräsen',
     251: 'Rechtecktasche',

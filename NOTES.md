@@ -108,14 +108,16 @@ retain their original terms. This does not change the Android repository.
    `CYCL CALL` under RL/RR are validator errors.
    **Cycle feeds and visibility:** cycle `FAUTO` uses the active `TOOL CALL`
    feed. The official `AUTO` spelling is equivalent only for the feeds that
-   `cycleAutoFeedParameter` lists per cycle (Q206 in 200, 201 and 208; Q206,
+   `cycleAutoFeedParameter` lists per cycle (Q206 in 200, 201, 206 and 208; Q206,
    Q207 and Q385 in 251 to 253; the feeds of 203, 205 and 240); reject it on
    non-feed Q parameters. FMAX is a cycle value only where
    `cycleRapidParameter` allows it (Q208, Q253, Q373 of the drilling cycles),
    and a cycle feed of 20000 mm/min or more moves at FMAX. The Q popup offers
    FAUTO and FMAX by the same two functions. Positioning
    `F AUTO` is equivalent to `FAUTO` in every supported positioning family.
-   Cycle 200 retracts stay FMAX; Cycle 209 stays pitch×RPM. Only marked
+   Cycle 200 retracts stay FMAX; Cycles 207 and 209 stay pitch×RPM and need S.
+   Cycle 206 taps at Q206 with the running spindle (M3/M4 = thread hand); like
+   the control it starts no spindle and only warns on a PITCH mismatch. Only marked
    cycle-internal sub-frame reversals get the held midpoint render.
 14. **Radius compensation geometry:** preserve L/C/CR/CT/CP/RND/CHF as exact
    contour primitives through RL/RR calculation and validation; tessellate

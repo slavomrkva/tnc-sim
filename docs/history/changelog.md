@@ -1358,7 +1358,16 @@ History through v0.845 is preserved in
   feeds take FAUTO and FMAX. Default tool T9 `SPOT_D12_90` (owner's choice).
   Programs without the new cycles give the same segments and diagnostics as
   before (1500 random programs).
-- Ten new regression files; all 70 Node test files pass. Programs without
+- Tapping cycles 206 and 207 (M9). 207 runs through the code of 209 without
+  chip breaking (`rigidTapping()`: S of the TOOL CALL required, a PITCH
+  mismatch is an error). 206 (`floatingTap()`) taps at Q206 with the running
+  spindle, M3/M4 gives the thread hand, dwells Q211 and leaves with the spindle
+  reversed. As on the control it neither starts the spindle nor compares PITCH:
+  a stopped spindle or Q206 / S more than 1 % off PITCH is a warning. Both set
+  `threadHand`, so the M1 check for tapping solid stock covers them. 1500
+  random programs without them give the same segments and diagnostics as
+  before.
+- Eleven new regression files; all 71 Node test files pass. Programs without
   the new functions give the same segments and diagnostics as before in one-off
   comparisons (3144 before/after transformations, 709 before/after pockets).
 - Not checked: a real phone (only a 375 px window in desktop Chromium), a real

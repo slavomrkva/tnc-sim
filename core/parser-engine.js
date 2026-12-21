@@ -41,9 +41,9 @@ function evaluateFnJump(jump,qVars){
 
 var EXPANDED_BLOCK_LIMIT=200000;
 // Cycles whose Q parameters stand in the rows below CYCL DEF.
-var CYCLE_WITH_Q_ROWS=/^CYCL DEF (?:200|201|203|205|208|209|220|221|240|247|251|252|253)\b/;
+var CYCLE_WITH_Q_ROWS=/^CYCL DEF (?:200|201|203|205|206|207|208|209|220|221|240|247|251|252|253)\b/;
 var CYCLE_Q_ROW=/^Q\d+\s*(?:=|\s+(?:AUTO|FAUTO|FMAX))/i;
-var SUPPORTED_CYCLES='7, 8, 10, 200, 201, 203, 205, 208, 209, 220, 221, 240, 247, 251, 252, 253';
+var SUPPORTED_CYCLES='7, 8, 10, 200, 201, 203, 205, 206, 207, 208, 209, 220, 221, 240, 247, 251, 252, 253';
 
 // Runs the program flow (LBL, CALL LBL, FN 9..12) and returns the NC blocks in
 // the order in which they execute. Each entry has the text, srcLine (the
@@ -442,6 +442,8 @@ var CYCLE_Q_PARAMS={
   203:cycleQSpec('Q200 Q201 Q206 Q202 Q210 Q203 Q204 Q212 Q213 Q205 Q211 Q208 Q256','Q395'),
   205:cycleQSpec('Q200 Q201 Q206 Q202 Q203 Q204 Q212 Q205 Q258 Q259 Q257 Q256 Q211 Q379 Q253 Q208','Q395 Q373'),
   240:cycleQSpec('Q200 Q343 Q201 Q344 Q206 Q211 Q203 Q204 Q342 Q253'),
+  206:cycleQSpec('Q200 Q201 Q206 Q211 Q203 Q204'),
+  207:cycleQSpec('Q200 Q201 Q239 Q203 Q204'),
   208:cycleQSpec('Q200 Q201 Q206 Q334 Q203 Q204 Q335 Q342 Q351','Q370'),
   209:cycleQSpec('Q200 Q201 Q239 Q203 Q204 Q257 Q256 Q336','Q403'),
   220:cycleQSpec('Q216 Q217 Q244 Q245 Q246 Q247 Q241 Q200 Q203 Q204 Q301','Q365'),
@@ -473,6 +475,9 @@ var CYCLE_Q_RANGES=(function(){
     205:ranges([position,drilling],{Q258:notNegative,Q259:notNegative,Q257:notNegative,Q379:notNegative,
       Q253:feed,Q373:feed}),
     240:ranges([position],{Q343:[0,1],Q201:any,Q344:any,Q206:feed,Q211:dwell,Q342:notNegative,Q253:feed}),
+    // Tapping cycles 206 and 207 (pp. 133, 137).
+    206:ranges([position],{Q201:any,Q206:feed,Q211:dwell}),
+    207:ranges([position],{Q201:any,Q239:{min:-99.9999,max:99.9999}}),
     220:ranges([position],{Q216:any,Q217:any,Q244:notNegative,Q245:angle,Q246:angle,Q247:angle,
       Q241:{min:1,max:99999,whole:true},Q301:[0,1],Q365:[0,1]}),
     221:ranges([position],{Q225:any,Q226:any,Q237:any,Q238:any,Q242:{min:0,max:99999,whole:true},
@@ -505,7 +510,8 @@ function cycleRangeIssues(cy){
     if(cy.Q215!==2){ positive('Q202'); positive('Q207'); } // not used for finishing only
     if(cy.Q215!==1) positive('Q385');
   }
-  if(cy.type===203||cy.type===205||cy.type===240) positive('Q206');
+  if(cy.type===203||cy.type===205||cy.type===206||cy.type===240) positive('Q206');
+  if(cy.type===207&&cy.Q239===0) report('Q239 thread pitch must not be 0 (+ right-hand, - left-hand thread)');
   if(cy.type===205&&cy.Q379>0&&cy.Q201<0&&cy.Q379>=-cy.Q201)
     report('the deepened starting point Q379 must lie above the depth Q201');
   if(cy.type===220&&cy.Q247===0&&cy.Q241>1&&cy.Q245===cy.Q246)
@@ -804,7 +810,7 @@ function cycleAutoFeedParameter(cycleNum,qName){
   if(cycleNum===203) return qName==='Q206'||qName==='Q208';
   if(cycleNum===205) return qName==='Q206'||qName==='Q208'||qName==='Q253'||qName==='Q373';
   if(cycleNum===240) return qName==='Q206'||qName==='Q253';
-  return (cycleNum===200||cycleNum===201||cycleNum===208) && qName==='Q206';
+  return (cycleNum===200||cycleNum===206||cycleNum===201||cycleNum===208) && qName==='Q206';
 }
 
 // Feeds of the drilling cycles that the manual also allows as FMAX (pp. 92, 102,
@@ -815,11 +821,17 @@ function cycleRapidParameter(cycleNum,qName){
   return cycleNum===240&&qName==='Q253';
 }
 
+// Cycles 207 and 209 tap without a floating tap holder: the control synchronizes
+// spindle and feed (feed = pitch x S), so they need S of the TOOL CALL.
+function rigidTapping(cycleNum){
+  return cycleNum===207||cycleNum===209;
+}
+
 // Parser value of FMAX in a cycle row. Older cycles keep reading it as 9999
 // (the validator rejects it); in the drilling cycles it is no number at all.
 function cycleRapidValue(cycleNum,qName){
   if(cycleRapidParameter(cycleNum,qName)) return 'FMAX';
-  return cycleNum===203||cycleNum===205||cycleNum===240?NaN:9999;
+  return cycleNum===203||cycleNum===205||cycleNum===206||cycleNum===207||cycleNum===240?NaN:9999;
 }
 
 // The parameter whose sign gives the working direction: Q201, or the centering
@@ -1080,8 +1092,8 @@ function validateProgram(code, liveEdit){
     if(!hasCycleDef) probs.push({line:valCycleLine,sev:'err',msg:'No machining cycle defined before '+name});
     if(valRcState==='RL'||valRcState==='RR')
       probs.push({line:valCycleLine,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 program R0 before '+name});
-    if(valCallCycleNum===209&&!(valSpindleS>0))
-      probs.push({line:valCycleLine,sev:'err',msg:'CYCL 209 requires a positive S on the current TOOL CALL'});
+    if(rigidTapping(valCallCycleNum)&&!(valSpindleS>0))
+      probs.push({line:valCycleLine,sev:'err',msg:'CYCL '+valCallCycleNum+' requires a positive S on the current TOOL CALL'});
     validateFirstPositioningMove(valCycleLine,true,true);
     if(firstMoveLine<0) firstMoveLine=valCycleLine;
     valRotationMove=false; valHasXYTangent=false; lastRcWasArc=false;
@@ -1900,8 +1912,8 @@ function validateProgram(code, liveEdit){
       else valCycleRan=true;
       if(valRcState==='RL'||valRcState==='RR')
         probs.push({line:srcI,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 program R0 before CYCL CALL'});
-      if(valCallCycleNum===209 && !(valSpindleS>0))
-        probs.push({line:srcI,sev:'err',msg:'CYCL 209 requires a positive S on the current TOOL CALL'});
+      if(rigidTapping(valCallCycleNum) && !(valSpindleS>0))
+        probs.push({line:srcI,sev:'err',msg:'CYCL '+valCallCycleNum+' requires a positive S on the current TOOL CALL'});
       applyValidatorMEnd(_callMInfo.codes);
 
     // ── M functions ──
@@ -1992,7 +2004,7 @@ function parseProgramBounded(code){
   var spindleS = 0; // spindle speed from the CURRENT TOOL CALL S...
   var spindleOn = false;  // M3/M4 = true, M5 = false
   var spindleDir = 0;     // +1=M3/M13, -1=M4/M14, 0=stopped/not selected
-  var activeThreadHand = 0; // +1 right-hand, -1 left-hand during CYCL 209
+  var activeThreadHand = 0; // +1 right-hand, -1 left-hand during CYCL 206, 207, 209
   var coolantOn = false;  // M7/M8 = true, M9 = false
   var qVars = {};         // Q parameter values {1:50, 2:30, ...}
   var qSnapshots = [null]; // immutable snapshots of qVars indexed by qSnapId (0 = empty)
@@ -2314,7 +2326,7 @@ function parseProgramBounded(code){
     // Zero is a valid Q value (NOTES rule #2): read Q200/Q203/Q204 clearances
     // and Q201 depth uniformly, never folding an explicit 0 into a default.
     var drilling = cy.type===203||cy.type===205||cy.type===240;
-    if(drilling && !cycleParamsUsable(cy)) return;
+    if((drilling||cy.type===206||cy.type===207) && !cycleParamsUsable(cy)) return;
     var surfZ  = cycleQ(cy, 203, 0);
     var q200   = cycleQ(cy, 200, 2);
     var q204   = cycleQ(cy, 204, 50);
@@ -2345,6 +2357,9 @@ function parseProgramBounded(code){
     }
     else if(drilling){
       drillCycle(cy, srcLine, rc, {surfZ:surfZ, safeZ:safeZ, safe2Z:safe2Z, depth:depth, clearance:q200});
+    }
+    else if(cy.type===206){
+      floatingTap(cy, srcLine, rc, {safeZ:safeZ, safe2Z:safe2Z, depthZ:depthZ});
     }
     else if(cy.type===200){
       /*
@@ -2660,9 +2675,12 @@ function parseProgramBounded(code){
 
       feed = oldFeed;
     }
-    else if(cy.type===209){
+    else if(rigidTapping(cy.type)){
       /*
        * CYCL DEF 209 — Tapping with Chip Breaking
+       * CYCL DEF 207 — Rigid Tapping is the same run without chip breaking
+       * (cycles manual pp. 134-137): Q257, Q256, Q336 and Q403 do not exist
+       * there, so Q257 reads 0 (one pass) and Q403 reads 1.
        * Q200 = safety clearance (incr above Q203)
        * Q201 = thread depth (neg, incr below Q203)
        * Q239 = thread pitch (+ right-hand, − left-hand)
@@ -2692,36 +2710,36 @@ function parseProgramBounded(code){
       var pitchSigned = cycleQ(cy, 239, 1.25);
       var pitch  = Math.abs(pitchSigned);
       if(!(pitch > 0) || pitch > 99.9999){
-        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 209: Q239 thread pitch must be non-zero — no tapping path generated'});
+        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL '+cy.type+': Q239 thread pitch must be non-zero — no tapping path generated'});
         return;
       }
       // S belongs to the current TOOL CALL. A stale speed from a previous tool
       // must never make an otherwise invalid tapping cycle look synchronized.
       if(!(spindleS > 0)){
-        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 209: current TOOL CALL has no positive spindle speed S — no tapping path generated'});
+        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL '+cy.type+': current TOOL CALL has no positive spindle speed S — no tapping path generated'});
         return;
       }
       var tapFeed = pitch * spindleS;
       var retractFactor = cycleQ(cy, 403, 1);
       if(retractFactor < 0.0001 || retractFactor > 10){
-        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 209: Q403 retraction factor must be within 0.0001...10 — no tapping path generated'});
+        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL '+cy.type+': Q403 retraction factor must be within 0.0001...10 — no tapping path generated'});
         return;
       }
       var retractFeed = tapFeed * retractFactor;
       var orientation = cycleQ(cy, 336, 0);
       if(!isFinite(orientation) || orientation < 0 || orientation > 360){
-        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 209: Q336 spindle orientation must be within 0...360 degrees — no tapping path generated'});
+        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL '+cy.type+': Q336 spindle orientation must be within 0...360 degrees — no tapping path generated'});
         return;
       }
       var tapTool = getToolByNum(toolNum);
       var tablePitch = tapTool ? Math.abs(Number(tapTool.PITCH)||0) : 0;
       if(tablePitch > 0 && Math.abs(tablePitch-pitch) > Math.max(1e-4, pitch*1e-3)){
-        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 209: Q239 pitch ('+pitch+' mm) does not match tool T'+toolNum+' — tool-table PITCH ('+tablePitch+' mm) — no tapping path generated'});
+        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL '+cy.type+': Q239 pitch ('+pitch+' mm) does not match tool T'+toolNum+' — tool-table PITCH ('+tablePitch+' mm) — no tapping path generated'});
         return;
       }
       var q257 = cycleQ(cy, 257, 0);
       if(q257 < 0){
-        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 209: Q257 chip-break depth must be >= 0 — no tapping path generated'});
+        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL '+cy.type+': Q257 chip-break depth must be >= 0 — no tapping path generated'});
         return;
       }
       var chipDepth = q257 > 0 ? q257 : Math.abs(depth); // depth per chip-break step
@@ -2730,7 +2748,7 @@ function parseProgramBounded(code){
       // Q256=0 → full retract out of the hole to Q200; Q256>0 → stay in the hole.
       var q256 = cycleQ(cy, 256, 0.2);
       if(q256 < 0){
-        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL 209: Q256 retract factor must be >= 0 — no tapping path generated'});
+        pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL '+cy.type+': Q256 retract factor must be >= 0 — no tapping path generated'});
         return;
       }
       var chipFullRetract = (q256 === 0);
@@ -2810,6 +2828,43 @@ function parseProgramBounded(code){
 
       feed = oldFeed;
     }
+  }
+
+  // Cycle 206 TAPPING with a floating tap holder (cycles manual pp. 131-133).
+  // The control does not synchronize spindle and feed: it taps at Q206 with the
+  // running spindle (M3 right-hand, M4 left-hand thread), dwells Q211, reverses the
+  // spindle and goes back to the set-up clearance, where the spindle turns as
+  // before. It neither switches the spindle on nor compares the tool table PITCH,
+  // so both stay warnings here; a stopped spindle is then caught by NOTES rule 15.
+  function floatingTap(cy, srcLine, rc, levels){
+    var x = pos.x, y = pos.y, oldFeed = feed, oldDir = spindleDir;
+    var tapFeed = cy.Q206 === 'FAUTO' ? toolCallFeed : cy.Q206;
+    var hand = spindleOn ? (spindleDir < 0 ? -1 : 1) : 0;
+    if(!spindleOn){
+      pushParseProblem(parseProblems, {line:srcLine, sev:'warn', msg:'CYCL 206: the spindle is not running \u2014 program M3 (right-hand thread) or M4 (left-hand thread) before the cycle'});
+    } else {
+      var tool = getToolByNum(toolNum), tablePitch = tool ? Math.abs(Number(tool.PITCH)||0) : 0;
+      var pitch = spindleS > 0 ? tapFeed / spindleS : 0;
+      if(tablePitch > 0 && pitch > 0 && Math.abs(pitch - tablePitch) > Math.max(1e-4, tablePitch*0.01))
+        pushParseProblem(parseProblems, {line:srcLine, sev:'warn', msg:'CYCL 206: Q206 / S gives a pitch of '+(+pitch.toFixed(4))+' mm, tool T'+toolNum+' has PITCH '+tablePitch+' mm \u2014 the floating tap holder must take up the difference'});
+    }
+    checkBudget(5, srcLine);
+    feed = 9999;
+    pushSeg({x:x, y:y, z:levels.safeZ}, true, srcLine, rc, true, true);
+    activeThreadHand = hand;
+    feed = tapFeed;
+    pushSeg({x:x, y:y, z:levels.depthZ}, false, srcLine, rc, false);
+    if(cy.Q211 > 0) pushCycleEvent('dwell', cy.Q211, srcLine, rc, 'depth');
+    // Out of the thread with the spindle reversed, at the tapping feed.
+    spindleDir = -oldDir;
+    pushSeg({x:x, y:y, z:levels.safeZ}, false, srcLine, rc, true, true);
+    spindleDir = oldDir;
+    activeThreadHand = 0;
+    if(levels.safe2Z > levels.safeZ + 1e-6){
+      feed = 9999;
+      pushSeg({x:x, y:y, z:levels.safe2Z}, true, srcLine, rc, true);
+    }
+    feed = oldFeed;
   }
 
   // Q395=1 defines the depth at the cylindrical part of a pointed drill, so the
@@ -3569,7 +3624,7 @@ function parseProgramBounded(code){
       activeCycle={type:208, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-10), Q206:+(qm[206]!==undefined?qm[206]:150), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50), Q334:+(qm[334]!==undefined?qm[334]:0), Q335:+(qm[335]!==undefined?qm[335]:10), Q342:+(qm[342]!==undefined?qm[342]:0), Q351:+(qm[351]!==undefined?qm[351]:1), Q370:+(qm[370]!==undefined?qm[370]:0)};
       _metaCycleType = 208;
     }
-    else if(/^CYCL DEF (?:203|205|220|221|240|251|252|253)\b/.test(line)){
+    else if(/^CYCL DEF (?:203|205|206|207|220|221|240|251|252|253)\b/.test(line)){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
       var _newCycle={type:parseInt(line.slice(9),10), line:srcLineI, originLine:_metaOriginLine};
       (line.match(/Q\d+\s*=\s*[+-]?\d+\.?\d*/g)||[]).forEach(function(q){ var m=q.match(/^Q0*(\d+)\s*=\s*(.+)/); _newCycle['Q'+m[1]]=pFloat(m[2]); });

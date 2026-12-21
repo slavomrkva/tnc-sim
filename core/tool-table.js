@@ -203,7 +203,7 @@ function renderToolForm(num, overrides){
     })()
     +field('ANGLE',   'ANGLE — Max ramp angle (°)',    fv('ANGLE',3),        'number', 'Maximum helical plunge angle; Cycle 208 limits Q334 to this tool value when it is greater than 0.', '0.1', 0, 90)
     +field('T_ANGLE', 'T-ANGLE — Tool point angle (°)', fv('T_ANGLE', curType==='DRILL'?118:0), 'number', 'Full included angle of tool tip. Drill = 118°, center drill = 142°, countersink — any angle. 0 disables the conical tip (flat end mill / ball nose).', '0.1', 0, 170)
-    +field('PITCH',   'PITCH — Thread pitch (mm)',      fv('PITCH',0),        'number', 'Optional tap pitch. Cycle 209 rejects Q239 when its magnitude does not match a non-zero PITCH.', '0.001', 0, 100)
+    +field('PITCH',   'PITCH — Thread pitch (mm)',      fv('PITCH',0),        'number', 'Optional tap pitch. Cycles 207 and 209 reject Q239 when its magnitude does not match a non-zero PITCH; Cycle 206 warns when Q206 / S does not match it.', '0.001', 0, 100)
     +'<div class="tool-field"><label>TL — Tool locked</label>'
       +'<input id="tf_TL" type="checkbox" '+((ov.hasOwnProperty('TL')?ov.TL:(!isNew&&t.TL))?'checked':'')+' style="width:auto;margin-top:4px;">'
       +'<span class="field-desc">Lock tool to prevent use (e.g. after breakage)</span>'
