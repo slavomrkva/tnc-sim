@@ -1419,7 +1419,24 @@ History through v0.845 is preserved in
   programs of the test files and demos give the same segments and diagnostics
   as before. About 24000 random contours had no damaged contour, gap or missing
   part; 28 of 28 injected faults are caught by the new test.
-- Fifteen new regression files; all 75 Node test files pass. Programs without
+- Contour pocket, Cycles 20, 21 and 22 (M14): `slCombine()` joins the subcontours
+  of Cycle 14 to one area (sum, difference, intersection; pocket or island from
+  RL/RR and the direction of the contour). An own offset engine for lines and arcs
+  (`slOffset()`, `slLevels()`) gives the laps around the islands, `slPocketPlan()`
+  the moves: Cycle 22 mills each area from the inside out in infeeds of Q10,
+  plunges vertically, on a helix or to and fro (Q19 with ANGLE), slows down
+  full-width cuts (Q401) and with Q18 mills only what the coarse tool left; Cycle
+  21 drills exactly where Cycle 22 plunges. Subcontours are closed with a straight
+  line if necessary and may contain Cycles 7, 8 and 10. Lines and arcs are exact,
+  the moves on arcs are chords within 0.01 mm. `planMoves()` and
+  `contourResidualAreas()` are shared with Cycle 25. A Cycle 25 with a tiny Q10 no
+  longer stops the validator with an exception, and QS18 gives one message instead
+  of two. About 2200 random contour pockets (each also with fine roughing) and 1400
+  random programs had no damaged contour, rapid move in the material or material
+  left; 3840 programs of the test files and demos give the same segments as before
+  (1e-14 mm) and the same diagnostics except for QS18; 28 of 28 injected faults are
+  caught by the new test.
+- Sixteen new regression files; all 76 Node test files pass. Programs without
   the new functions give the same segments and diagnostics as before in one-off
   comparisons (3144 before/after transformations, 709 before/after pockets).
 - Not checked: a real phone (only a 375 px window in desktop Chromium), a real

@@ -99,7 +99,8 @@
     face milling Cycles 232, 233 (`parser-engine`, `data-tables`,
     `help-popups`; web help in `web/app.js`, German names in
     `web/i18n-cycles-de.js`),
-    contour train Cycles 14, 25, 270 (the same files as 232 and 233),
+    contour train Cycles 14, 25, 270 and contour pocket Cycles 20, 21, 22
+    (the same files as 232 and 233),
     `loadProgramText()` shared by Import and the share link (`editor-core`).
     The share link itself (`web/share-link.js`, M10) is web-only and hidden in
     Capacitor, where `localhost` links would be useless; the app has no

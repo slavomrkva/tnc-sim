@@ -435,6 +435,49 @@ var CYCLES = [
       {q:'Q448', def:'+2',     name:'Path extension',         unit:'mm',       desc:'Extension of the path at both ends of an area (Q18)'},
     ]
   },
+  // Contour pocket: 20 is the data for 21 and 22, all three use the subcontours of
+  // Cycle 14 (cycles manual pp. 280-296).
+  {
+    num: 20,
+    name: 'Contour Data',
+    desc: 'Depth, allowances and clearances for Cycles 21 and 22. Acts at once; define it before them.',
+    params: [
+      {q:'Q1',    def:'-20',     name:'Milling depth',           unit:'mm',       desc:'Incremental depth from the surface Q5, negative'},
+      {q:'Q2',    def:'+1',      name:'Path overlap factor',     unit:'',         desc:'Stepover = Q2 x tool radius, up to 1.9999'},
+      {q:'Q3',    def:'+0.2',    name:'Allowance for side',      unit:'mm',       desc:'Finishing allowance in the working plane'},
+      {q:'Q4',    def:'+0.1',    name:'Allowance for floor',     unit:'mm',       desc:'Finishing allowance for the floor'},
+      {q:'Q5',    def:'+0',      name:'Surface coordinate',      unit:'mm',       desc:'Absolute Z coordinate of workpiece surface'},
+      {q:'Q6',    def:'+2',      name:'Safety clearance',        unit:'mm',       desc:'Incremental distance of the tool from the surface before it plunges'},
+      {q:'Q7',    def:'+50',     name:'Clearance height',        unit:'mm',       desc:'Absolute Z height for positioning and for the final retract'},
+      {q:'Q8',    def:'+0',      name:'Rounding radius',         unit:'mm',       desc:'Rounds the inside corners of the outermost path of the tool center, 0 = none'},
+      {q:'Q9',    def:'+1',      name:'Direction of rotation',   unit:'',         desc:'+1 = climb, -1 = up-cut, for pockets and islands'},
+    ]
+  },
+  {
+    num: 21,
+    name: 'Pilot Drilling',
+    desc: 'Drills where Cycle 22 plunges into the pocket of Cycle 14. Needs the data of Cycle 20.',
+    params: [
+      {q:'Q10',   def:'-5',      name:'Plunging depth',          unit:'mm',       desc:'Infeed per cut; its sign has no effect'},
+      {q:'Q11',   def:'+150',    name:'Feed rate — plunge',      unit:'mm/min',   desc:'Feed rate in the tool axis'},
+      {q:'Q13',   def:'+0',      name:'Rough-out tool',          unit:'',         desc:'Number of the tool that Cycle 22 will use; 0 = the current tool'},
+    ]
+  },
+  {
+    num: 22,
+    name: 'Rough-Out',
+    desc: 'Roughs the pocket of Cycle 14 around its islands. Needs the data of Cycle 20.',
+    params: [
+      {q:'Q10',   def:'-5',      name:'Plunging depth',          unit:'mm',       desc:'Infeed per pass; its sign has no effect'},
+      {q:'Q11',   def:'+150',    name:'Feed rate — plunge',      unit:'mm/min',   desc:'Feed rate in the tool axis'},
+      {q:'Q12',   def:'+500',    name:'Feed rate — milling',     unit:'mm/min',   desc:'Feed rate in the working plane'},
+      {q:'Q18',   def:'+0',      name:'Coarse roughing tool',    unit:'',         desc:'Number of the tool that roughed the pocket before; only the material it left is milled. 0 = whole pocket'},
+      {q:'Q19',   def:'+0',      name:'Feed rate — reciprocation', unit:'mm/min',   desc:'Feed rate of the helical or reciprocating plunge with ANGLE of the tool; 0 = vertical plunge at Q11'},
+      {q:'Q208',  def:'+99999',  name:'Retraction feed rate',    unit:'mm/min',   desc:'Feed rate out of the pocket; 0 = feed rate Q12'},
+      {q:'Q401',  def:'+100',    name:'Feed rate factor',        unit:'%',        desc:'Milling feed rate where the tool cuts with its full width'},
+      {q:'Q404',  def:'+0',      name:'Fine roughing strategy',  unit:'',         desc:'Between the places with Q18: 0 = along the contour at depth, 1 = retract to the safety clearance'},
+    ]
+  },
   {
     num: 247,
     name: 'Presetting',

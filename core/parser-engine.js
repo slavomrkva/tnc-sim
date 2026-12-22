@@ -41,9 +41,9 @@ function evaluateFnJump(jump,qVars){
 
 var EXPANDED_BLOCK_LIMIT=200000;
 // Cycles whose Q parameters stand in the rows below CYCL DEF.
-var CYCLE_WITH_Q_ROWS=/^CYCL DEF (?:25|270|200|201|203|205|206|207|208|209|220|221|232|233|240|247|251|252|253|256|257)\b/;
+var CYCLE_WITH_Q_ROWS=/^CYCL DEF (?:20|21|22|25|270|200|201|203|205|206|207|208|209|220|221|232|233|240|247|251|252|253|256|257)\b/;
 var CYCLE_Q_ROW=/^Q\d+\s*(?:=|\s+(?:AUTO|FAUTO|FMAX))/i;
-var SUPPORTED_CYCLES='7, 8, 10, 14, 25, 200, 201, 203, 205, 206, 207, 208, 209, 220, 221, 232, 233, 240, 247, 251, 252, 253, 256, 257, 270';
+var SUPPORTED_CYCLES='7, 8, 10, 14, 20, 21, 22, 25, 200, 201, 203, 205, 206, 207, 208, 209, 220, 221, 232, 233, 240, 247, 251, 252, 253, 256, 257, 270';
 
 // Runs the program flow (LBL, CALL LBL, FN 9..12) and returns the NC blocks in
 // the order in which they execute. Each entry has the text, srcLine (the
@@ -463,8 +463,16 @@ var CYCLE_Q_PARAMS={
   // Contour train (pp. 304-310). The residual material parameters Q18, Q446 to Q448
   // are newer than Cycle 25; without them the whole contour is machined.
   25:cycleQSpec('Q1 Q3 Q5 Q7 Q10 Q11 Q12 Q15','Q18 Q446 Q447 Q448'),
-  270:cycleQSpec('Q390 Q391 Q392 Q393 Q394')
+  270:cycleQSpec('Q390 Q391 Q392 Q393 Q394'),
+  // Contour pocket (pp. 288-296): 20 is the data of 21 and 22. Older control
+  // software ends 22 before Q208, Q401 or Q404.
+  20:cycleQSpec('Q1 Q2 Q3 Q4 Q5 Q6 Q7 Q8 Q9'),
+  21:cycleQSpec('Q10 Q11 Q13'),
+  22:cycleQSpec('Q10 Q11 Q12 Q18 Q19','Q208 Q401 Q404')
 };
+// The cycles that machine the contour subprograms of Cycle 14.
+function pocketCycle(type){ return type===21||type===22; }
+function contourCycle(type){ return type===25||pocketCycle(type); }
 // Input ranges from the parameter tables of the cycles manual (pp. 182-199 and
 // 264-269): a list of values or [from, to] as an object. The signs of Q200, Q201
 // and Q204 are checked together with those of the drilling cycles.
@@ -511,7 +519,11 @@ var CYCLE_Q_RANGES=(function(){
     // Contour train (pp. 305, 308-309). Q18 is a tool number; a name (QS18) is not simulated.
     25:{Q1:any,Q3:any,Q5:any,Q7:any,Q10:any,Q11:feed,Q12:feed,Q15:[-1,0,1],Q18:{min:0,max:99999.9},
       Q446:{min:0.001,max:9.999},Q447:{min:0,max:999.999},Q448:{min:0,max:99.999}},
-    270:{Q390:[0,1,2,3,4],Q391:[0,1,2],Q392:notNegative,Q393:notNegative,Q394:notNegative}
+    270:{Q390:[0,1,2,3,4],Q391:[0,1,2],Q392:notNegative,Q393:notNegative,Q394:notNegative},
+    // Contour pocket (pp. 288, 291, 295-296). Q13 and Q18 are tool numbers as in 25.
+    20:{Q1:any,Q2:{min:0.0001,max:1.9999},Q3:any,Q4:any,Q5:any,Q6:notNegative,Q7:any,Q8:notNegative,Q9:[-1,0,1]},
+    21:{Q10:any,Q11:feed,Q13:{min:0,max:99999.9}},
+    22:{Q10:any,Q11:feed,Q12:feed,Q18:{min:0,max:99999.9},Q19:feed,Q208:feed,Q401:{min:0.0001,max:100},Q404:[0,1]}
   };
 })();
 
@@ -563,9 +575,10 @@ function cycleRangeIssues(cy){
     if(cy.type===233&&cy.Q389===4&&(cy.Q347||cy.Q348||cy.Q349))
       report('limits Q347 to Q349 are not possible with helical machining Q389=4');
   }
-  if(cy.type===25){
+  if(contourCycle(cy.type)||cy.type===20){
     positive('Q11'); positive('Q12');
-    if(typeof cy.Q18==='number'&&cy.Q18%1!==0) report('Q18 coarse roughing tool must be a tool number');
+    if(isFinite(cy.Q18)&&cy.Q18%1) report('Q18 coarse roughing tool must be a tool number');
+    if(isFinite(cy.Q13)&&cy.Q13%1) report('Q13 rough-out tool must be a tool number');
     if(typeof cy.Q1==='number'&&cy.Q1>0) report('Q1 milling depth must be negative (below the surface Q5), got +'+cy.Q1);
   }
   if(cy.type===220&&cy.Q247===0&&cy.Q241>1&&cy.Q245===cy.Q246)
@@ -597,7 +610,7 @@ function pocketPlacement(cy,start){
 // where their last pass ended (pp. 208, 214); that point needs the radius effR.
 // The face milling cycles 232 and 233 also need the tool (R2, LCUTS).
 function cycleEndPoint(cy,start,effR,tool){
-  if(cy&&cy.type===25) return cy._trainEnd||start; // the validator plans each call of Cycle 25
+  if(cy&&contourCycle(cy.type)) return cy._contourEnd||start; // the validator plans each call of these cycles
   if(cy&&(cy.type===256||cy.type===257)) return studEndPoint(cy,start,effR);
   if(cy&&faceCycle(cy.type)) return faceEndPoint(cy,start,effR,tool);
   if(!cy||cy.type!==253||!cy.Q367||!cy.Q201) return start;
@@ -745,8 +758,9 @@ function studEndPoint(cy,start,effR){
 // paths run in the local system u (machining direction: X, or Y with Q350 = 2 of
 // 233) and v (stepover direction), both counted from the start corner.
 function faceCycle(type){ return type===232||type===233; }
-// The workpiece surface of a cycle: Q227 of the face milling cycles, else Q203.
-function cycleSurfaceKey(cy){ return cy&&faceCycle(cy.type)?'Q227':(cy&&cy.type===25?'Q5':'Q203'); }
+// The workpiece surface of a cycle: Q227 of the face milling cycles, Q5 of the contour
+// cycles (for 21 and 22 in the data of Cycle 20), else Q203.
+function cycleSurfaceKey(cy){ return cy&&faceCycle(cy.type)?'Q227':(cy&&contourCycle(cy.type)?'Q5':'Q203'); }
 // Sides with a wall (Q347 to Q349 of 233): -1/+1 the negative/positive end of the
 // main axis, -2/+2 of the secondary axis.
 function faceWalls(cy){
@@ -1251,6 +1265,8 @@ function normalizeNcBlockWhitespace(lineText){
 
 function cycleAutoFeedParameter(cycleNum,qName){
   if(cycleNum===25) return qName==='Q11'||qName==='Q12';
+  if(cycleNum===21) return qName==='Q11';
+  if(cycleNum===22) return qName==='Q11'||qName==='Q12'||qName==='Q19'||qName==='Q208';
   if(faceCycle(cycleNum)) return qName==='Q207'||qName==='Q385'||qName==='Q253';
   if(cycleNum===251||cycleNum===252||cycleNum===253||cycleNum===256||cycleNum===257) return qName==='Q206'||qName==='Q207'||qName==='Q385';
   if(cycleNum===203) return qName==='Q206'||qName==='Q208';
@@ -1259,16 +1275,22 @@ function cycleAutoFeedParameter(cycleNum,qName){
   return (cycleNum===200||cycleNum===206||cycleNum===201||cycleNum===208) && qName==='Q206';
 }
 
-// Feeds of the drilling cycles, the plunging feed of the studs and the
-// pre-positioning feed of the face milling cycles that the manual also allows as
-// FMAX (pp. 92, 102, 103, 125, 211, 216, 232, 480). Elsewhere FMAX stays an
+// Feeds of the drilling cycles, the plunging feed of the studs, the pre-positioning
+// feed of the face milling cycles and the retraction feed of Cycle 22 that the manual
+// also allows as FMAX (pp. 92, 102, 103, 125, 211, 216, 232, 295, 480). Elsewhere FMAX stays an
 // error in the validator.
 function cycleRapidParameter(cycleNum,qName){
-  if(cycleNum===203) return qName==='Q208';
+  if(cycleNum===203||cycleNum===22) return qName==='Q208';
   if(faceCycle(cycleNum)) return qName==='Q253';
   if(cycleNum===256||cycleNum===257) return qName==='Q206';
   if(cycleNum===205) return qName==='Q208'||qName==='Q253'||qName==='Q373';
   return cycleNum===240&&qName==='Q253';
+}
+
+// Number of the parameter (13, 18) that a row gives as a tool name (QS13, QS18), or 0.
+function cycleToolName(cycleNum,text){
+  var m=String(text||'').match(/^QS(13|18)\s*=/), number=m?parseInt(m[1],10):0;
+  return number===(cycleNum===21?13:cycleNum===22||cycleNum===25?18:-1)?number:0;
 }
 
 // Cycles 207 and 209 tap without a floating tap holder: the control synchronizes
@@ -1281,7 +1303,7 @@ function rigidTapping(cycleNum){
 // (the validator rejects it); in the drilling cycles it is no number at all.
 function cycleRapidValue(cycleNum,qName){
   if(cycleRapidParameter(cycleNum,qName)) return 'FMAX';
-  return cycleNum===25||cycleNum===203||cycleNum===205||cycleNum===206||cycleNum===207||cycleNum===240||cycleNum===256||cycleNum===257||faceCycle(cycleNum)?NaN:9999;
+  return contourCycle(cycleNum)||cycleNum===20||cycleNum===203||cycleNum===205||cycleNum===206||cycleNum===207||cycleNum===240||cycleNum===256||cycleNum===257||faceCycle(cycleNum)?NaN:9999;
 }
 
 // The parameter whose sign gives the working direction: Q201, or the centering
@@ -1395,7 +1417,7 @@ function validateProgram(code, liveEdit){
     var callsCycle=hasCycleDef&&(m89||m99||valModalCycle);
     if(m89) valModalCycle=true;
     if(m99) valModalCycle=false;
-    if(callsCycle){ valCycleRan=true; validateContourTrainCall(line); }
+    if(callsCycle){ valCycleRan=true; validateContourCall(line); }
     if(callsCycle&&(valRcState==='RL'||valRcState==='RR'))
       probs.push({line:line,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 '+
         (m89||m99?'program R0 before the cycle call':'cancel the modal cycle call M89 with M99 first')});
@@ -1473,22 +1495,29 @@ function validateProgram(code, liveEdit){
   // Parameters of that cycle, and whether the block before ran it: the XY
   // position after the call can differ (cycleEndPoint).
   var valCallCycle=null, valCycleRan=false;
-  // Cycle 14 (labels of the contour), Cycle 270 and the rows of the contour
-  // subprograms, which the program run skips (slContourBodyLines).
-  var valContour=null, valTrain=null, valSpindleDir=0, valProgramEnded=false;
+  // Cycle 14 (labels of the contour), the data of Cycles 270 and 20, and the rows of
+  // the contour subprograms, which the program run skips (slContourBodyLines).
+  var valContour=null, valTrain=null, valContourData=null, valSpindleDir=0, valProgramEnded=false;
   var contourBodyVal=slContourBodyLines(lines), contourReachedReported={};
-  function validateContourTrainCall(line){
-    var cy=valCallCycle;
-    if(!cy||cy.type!==25||valCallCycleNum!==25) return;
-    cy._trainEnd=null;
-    if(!cy._usable||(valTrain&&!valTrain._usable)) return;
+  var usesContourData=lines.some(function(l){ return /^\s*CYCL\s+DEF\s+20\b/i.test(l); }), contourDataQReported=false;
+  function validateContourCall(line){
+    var cy=valCallCycle, data=cy&&cy.type===25?valTrain:valContourData;
+    if(!cy||!contourCycle(cy.type)||valCallCycleNum!==cy.type) return;
+    cy._contourEnd=null;
+    if(!cy._usable||(data&&!data._usable)) return;
     var lookup=typeof getToolByNum==='function'?getToolByNum:function(){ return null; }, tool=lookup(valToolNum);
-    var known=valLastX!==null&&valLastY!==null;
-    var run=contourTrainRun(lines,cy,valTrain,valContour,qVarsVal,{start:{x:known?valLastX:0,y:known?valLastY:0,z:valZ!==null?valZ:cy.Q7},
-      effR:effectiveCompRadius(tool,valToolDR),spindleDir:valSpindleDir,mirrored:valTransform.mirrored,toolCallFeed:1,getTool:lookup,line:line});
+    var known=valLastX!==null&&valLastY!==null, high=cy.type===25?cy.Q7:(data?data.Q7:0), run;
+    try {
+      run=(cy.type===25?contourTrainRun:slPocketRun)(lines,cy,data,valContour,qVarsVal,{start:{x:known?valLastX:0,y:known?valLastY:0,z:valZ!==null?valZ:high},
+        effR:effectiveCompRadius(tool,valToolDR),tool:tool,spindleDir:valSpindleDir,mirrored:valTransform.mirrored,transform:valTransform,
+        toolCallFeed:1,getTool:lookup,line:line});
+    } catch(e){
+      if(!e.programBudget) throw e;
+      run={problems:[{line:e.srcLine,sev:'err',msg:e.message}],plan:null};
+    }
     for(var ri=0;ri<run.problems.length;ri++) probs.push(run.problems[ri]);
-    if(run.plan&&(known||run.plan.moves.length)) cy._trainEnd=run.plan.end;
-    else if(run.plan) cy._trainEnd={x:NaN,y:NaN};
+    if(run.plan&&(known||run.plan.moves.length)) cy._contourEnd=run.plan.end;
+    else if(run.plan) cy._contourEnd={x:NaN,y:NaN};
   }
   function recordCycleQ(name,value,line){
     if(valCycleQSeen[name])
@@ -1560,8 +1589,9 @@ function validateProgram(code, liveEdit){
   function validatePattern(pattern,complete){
     var name='CYCL DEF '+pattern.type;
     if(!hasCycleDef) probs.push({line:valCycleLine,sev:'err',msg:'No machining cycle defined before '+name});
-    if(valCallCycleNum===25){ // pattern table, cycles manual p. 261
-      probs.push({line:valCycleLine,sev:'err',msg:'Cycle 25 CONTOUR TRAIN cannot be combined with '+name+' (cycles manual p. 261) \u2014 program the contour at its place'});
+    if(contourCycle(valCallCycleNum)){ // pattern table, cycles manual p. 261
+      probs.push({line:valCycleLine,sev:'err',msg:'Cycle '+valCallCycleNum+' '+{21:'PILOT DRILLING',22:'ROUGH-OUT',25:'CONTOUR TRAIN'}[valCallCycleNum]+
+        ' cannot be combined with '+name+' (cycles manual p. 261) \u2014 program the contour at its place'});
       return;
     }
     if(valRcState==='RL'||valRcState==='RR')
@@ -1598,7 +1628,10 @@ function validateProgram(code, liveEdit){
     var _rangeIssues=cycleRangeIssues(_cycle);
     for(var _ri=0;_ri<_rangeIssues.length;_ri++) probs.push({line:valCycleLine,sev:'err',msg:_rangeIssues[_ri]});
     if(valCycleNum===220||valCycleNum===221) validatePattern(_cycle,!_missing&&!_rangeIssues.length);
-    else if(valCycleNum===270){ _cycle._usable=!_missing&&!_rangeIssues.length; valTrain=_cycle; }
+    else if(valCycleNum===270||valCycleNum===20){
+      _cycle._usable=!_missing&&!_rangeIssues.length;
+      if(valCycleNum===20) valContourData=_cycle; else valTrain=_cycle;
+    }
     else if(valCycleNum!==247){ valCallCycle=_cycle; _cycle._usable=!_missing&&!_rangeIssues.length; }
     if(valCycleNum===25&&valCycleQ.Q1===0) probs.push({line:valCycleLine,sev:'warn',msg:'CYCL 25: Q1 = 0: cycle will not execute'});
     if(valCycleNum===247&&typeof valCycleQ.Q339==='number'){
@@ -1702,8 +1735,10 @@ function validateProgram(code, liveEdit){
     var srcI=expandedVal[i].srcLine;
     var u = (!raw||raw.charAt(0)===';') ? '' :
       normalizeNcBlockWhitespace(raw.toUpperCase().replace(/^[ \t]*\d+[ \t]+(?=[A-Z;*])/,'').split(';')[0]);
-    if(valInCycle&&valCycleNum===25&&!expandedVal[i].cycleBreak&&/^QS18\s*=/.test(u)){
-      probs.push({line:srcI,sev:'err',msg:'QS18: a tool name is not supported by the simulator \u2014 enter the number of the coarse roughing tool in Q18'});
+    var _toolName=valInCycle&&!expandedVal[i].cycleBreak&&cycleToolName(valCycleNum,u);
+    if(_toolName){
+      probs.push({line:srcI,sev:'err',msg:'QS'+_toolName+': a tool name is not supported by the simulator \u2014 enter the number of the '+
+        (_toolName===13?'rough-out':'coarse roughing')+' tool in Q'+_toolName});
       continue;
     }
     if(valInCycle&&(expandedVal[i].cycleBreak||!/^Q\d+/.test(u))) finishCycleValidation();
@@ -1739,6 +1774,10 @@ function validateProgram(code, liveEdit){
     var _qValAssign = u.match(/^(Q\d+)\s*=\s*(.+)/);
     if(_qValAssign && !valInCycle){
       var _qNum2=parseInt(_qValAssign[1].slice(1));
+      if(_qNum2>=1&&_qNum2<=20&&usesContourData&&!contourDataQReported){
+        contourDataQReported=true;
+        probs.push({line:srcI,sev:'warn',msg:_qValAssign[1]+': Q1 to Q20 must not be program parameters together with CYCL DEF 20 \u2014 the control overwrites them (p. 287)'});
+      }
       if(_qNum2>=100&&_qNum2<=199) probs.push({line:srcI,sev:'warn',msg:_qValAssign[1]+' is in the reserved range Q100\u2013Q199 (measurement results \u2014 read-only)'});
       var _qNum = parseInt(_qValAssign[1].slice(1));
       var _qInspection=inspectQExpr(_qValAssign[2],qVarsVal);
@@ -2380,7 +2419,7 @@ function validateProgram(code, liveEdit){
       var _cnum=u.match(/CYCL\s+DEF\s+(\d+)/);
       var _supportedCycle=_cnum&&!!CYCLE_Q_PARAMS[_cnum[1]], _isPreset=!!_cnum&&_cnum[1]==='247';
       var _isPattern=!!_cnum&&(_cnum[1]==='220'||_cnum[1]==='221'); // leaves the machining cycle and M89 active
-      var _isTrainData=!!_cnum&&_cnum[1]==='270'; // data for Cycle 25, no machining cycle
+      var _isContourData=!!_cnum&&(_cnum[1]==='270'||_cnum[1]==='20'); // data for Cycles 25, 21 and 22, no machining cycles
       if(!_cnum) probs.push({line:srcI,sev:'err',msg:'Faulty block \u2014 expected: CYCL DEF <number>'});
       else if(!_supportedCycle) probs.push({line:srcI,sev:'err',msg:'CYCL DEF '+_cnum[1]+' is not supported by the simulator (supported: '+SUPPORTED_CYCLES+')'});
       var _qd=u.match(/Q200\s*=\s*([+-]?[\d.]+)/); if(_qd&&parseFloat(_qd[1])<0) probs.push({line:srcI,sev:'warn',msg:'Q200 (safety clearance) must be >= 0'});
@@ -2391,7 +2430,7 @@ function validateProgram(code, liveEdit){
         checkTransformUnderComp(NO_TRANSFORM,'CYCL DEF 247',srcI);
         valRotationMove=valTransform.angle!==0;
         changeValTransform(NO_TRANSFORM);
-      } else if(!_isPattern&&!_isTrainData){
+      } else if(!_isPattern&&!_isContourData){
         valModalCycle=false; // a new machining cycle cancels M89
         hasCycleDef=!!_supportedCycle; lastCycleLine=srcI; activeCycleDef=!!_supportedCycle;
         valCallCycleNum=_cnum?parseInt(_cnum[1]):0;
@@ -2432,7 +2471,7 @@ function validateProgram(code, liveEdit){
         if(firstMoveLine<0) firstMoveLine=srcI;
       }
       if(!hasCycleDef) probs.push({line:srcI,sev:'err',msg:'No cycle defined \u2014 CYCL DEF missing before CYCL CALL'});
-      else { valCycleRan=true; validateContourTrainCall(srcI); }
+      else { valCycleRan=true; validateContourCall(srcI); }
       if(valRcState==='RL'||valRcState==='RR')
         probs.push({line:srcI,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 program R0 before CYCL CALL'});
       if(rigidTapping(valCallCycleNum) && !(valSpindleS>0))
@@ -2562,7 +2601,7 @@ function parseProgramBounded(code){
   // receives them instead of activeCycle. A pattern then waits for runPattern().
   var defActiveParams = null;
   // Cycle 14 (labels of the contour) and Cycle 270 (contour train data) are DEF-active.
-  var contourDef = null, trainDef = null;
+  var contourDef = null, trainDef = null, contourData = null;
   var pendingPattern = null;
   // start above the (default) stock; adjusted after we know blkMax
   var pos = {x:0,y:0,z:0};
@@ -2848,7 +2887,7 @@ function parseProgramBounded(code){
 
   function executeCycle(cy, srcLine, rc){
     if(radiusCompBlocked) return;
-    if(cy.type===25){ millContourTrain(cy, srcLine, rc); return; }
+    if(contourCycle(cy.type)){ millContour(cy, srcLine, rc); return; }
     // ── Shared numeric & safety extraction for all four supported cycles ──
     // Zero is a valid Q value (NOTES rule #2): read Q200/Q203/Q204 clearances
     // and Q201 depth uniformly, never folding an explicit 0 into a default.
@@ -3908,14 +3947,14 @@ function parseProgramBounded(code){
     feed=oldFeed;
   }
 
-  // Cycle 25 CONTOUR TRAIN on the first label of Cycle 14 with the data of Cycle 270
-  // (contourTrainPlan). The validator reports the same problems at the same rows.
-  function millContourTrain(cy,srcLine,rc){
-    var name='CYCL 25';
-    if(!cycleParamsUsable(cy)) return;
-    if(trainDef&&!cycleParamsUsable(trainDef)) return;
-    var run=contourTrainRun(lines,cy,trainDef,contourDef,qVars,{start:pos,effR:effectiveCompRadius(getToolByNum(toolNum),curDRpgm),
-      spindleDir:spindleDir,mirrored:transform.mirrored,toolCallFeed:toolCallFeed,getTool:getToolByNum,line:srcLine});
+  // The cycles for the contour of Cycle 14: 25 CONTOUR TRAIN with the data of Cycle
+  // 270 (contourTrainPlan), 21 PILOT DRILLING and 22 ROUGH-OUT with those of Cycle 20
+  // (slPocketPlan). The validator reports the same problems at the same rows.
+  function millContour(cy,srcLine,rc){
+    var data=cy.type===25?trainDef:cy._data||contourData, tool=getToolByNum(toolNum);
+    if(!cycleParamsUsable(cy)||(data&&!cycleParamsUsable(data))) return;
+    var run=(cy.type===25?contourTrainRun:slPocketRun)(lines,cy,data,contourDef,qVars,{start:pos,effR:effectiveCompRadius(tool,curDRpgm),tool:tool,
+      spindleDir:spindleDir,mirrored:transform.mirrored,transform:transform,toolCallFeed:toolCallFeed,getTool:getToolByNum,line:srcLine});
     run.problems.forEach(function(p){ pushParseProblem(parseProblems,p); });
     if(!run.plan) return;
     checkBudget(run.plan.moves.length,srcLine);
@@ -3934,7 +3973,7 @@ function parseProgramBounded(code){
   // for later calls (p. 263).
   function runPattern(){
     var pattern=pendingPattern; pendingPattern=null;
-    if(!activeCycle||activeCycle.type===25||rcState==='RL'||rcState==='RR'||radiusCompBlocked) return; // reported by the validator
+    if(!activeCycle||contourCycle(activeCycle.type)||rcState==='RL'||rcState==='RR'||radiusCompBlocked) return; // reported by the validator
     if(!cycleParamsUsable(pattern)) return;
     var line=pattern.line, q;
     var cycle={}, allowed=CYCLE_Q_PARAMS[activeCycle.type].allowed;
@@ -4165,15 +4204,20 @@ function parseProgramBounded(code){
       var cycle={}, key;
       for(key in activeCycle) if(Object.prototype.hasOwnProperty.call(activeCycle,key)) cycle[key]=activeCycle[key];
       // Face milling: Z shifts both Q227 and Q386.
-      var surfaceKey=cycleSurfaceKey(activeCycle), surface=cycleQ(activeCycle,+surfaceKey.slice(1),0)+shift;
-      cycle[surfaceKey]=surface;
+      var placed=cycle, clearance=200; // the definition with the surface: of 21 and 22 the data of Cycle 20
+      if(pocketCycle(cycle.type)&&contourData){
+        clearance=6; placed=cycle._data={};
+        for(key in contourData) if(Object.prototype.hasOwnProperty.call(contourData,key)) placed[key]=contourData[key];
+      }
+      var surfaceKey=cycleSurfaceKey(activeCycle), surface=cycleQ(placed,+surfaceKey.slice(1),0)+shift;
+      placed[surfaceKey]=surface;
       if(faceCycle(cycle.type)) cycle.Q386=cycleQ(activeCycle,386,0)+shift;
-      if(cycle.type===25) cycle.Q7=cycleQ(activeCycle,7,0)+shift; // the clearance height moves with the surface Q5
-      var safeZ=surface+cycleQ(cycle,200,2), startZ=Math.max(shift,safeZ);
+      if(contourCycle(cycle.type)) placed.Q7=cycleQ(placed,7,0)+shift; // the clearance height moves with the surface Q5
+      var safeZ=surface+cycleQ(placed,clearance,2), startZ=Math.max(shift,safeZ);
       var previousFeed=feed, previousDefinedFeed=lastDefinedFeed, state=beginPositioningFeed(core);
       // At or below the surface the tool first retracts to the clearance height.
       if(pos.z<=surface+1e-9)
-        pushSeg({x:pos.x,y:pos.y,z:Math.max(safeZ,cycle.type===25?cycle.Q7:surface+cycleQ(cycle,204,50))},state.rapid,srcLine,rcState);
+        pushSeg({x:pos.x,y:pos.y,z:Math.max(safeZ,contourCycle(cycle.type)?placed.Q7:surface+cycleQ(cycle,204,50))},state.rapid,srcLine,rcState);
       pushSeg({x:end.x,y:end.y,z:pos.z},state.rapid,srcLine,rcState);
       pushSeg({x:pos.x,y:pos.y,z:startZ},state.rapid,srcLine,rcState);
       feed=previousFeed; lastDefinedFeed=previousDefinedFeed;
@@ -4219,7 +4263,8 @@ function parseProgramBounded(code){
     // the state BEFORE this line — that's what decides where THIS line's
     // own Q-assignment goes; inCycleParamBlock is then updated for the
     // NEXT line.
-    if(inCycleParamBlock&&activeCycle&&activeCycle.type===25&&/^QS18\s*=/.test(line)){ activeCycle.Q18=NaN; continue; } // tool name: reported by the validator, nothing is machined
+    var _toolName = inCycleParamBlock&&activeCycle&&!defActiveParams ? cycleToolName(activeCycle.type,line) : 0;
+    if(_toolName){ activeCycle['Q'+_toolName]=NaN; continue; } // tool name: reported by the validator, nothing is machined
     var _wasInCycleParamBlock = inCycleParamBlock;
     var _isQParamLine = CYCLE_Q_ROW.test(line);
     if(CYCLE_WITH_Q_ROWS.test(line)) inCycleParamBlock = true;
@@ -4350,13 +4395,14 @@ function parseProgramBounded(code){
       activeCycle={type:208, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-10), Q206:+(qm[206]!==undefined?qm[206]:150), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50), Q334:+(qm[334]!==undefined?qm[334]:0), Q335:+(qm[335]!==undefined?qm[335]:10), Q342:+(qm[342]!==undefined?qm[342]:0), Q351:+(qm[351]!==undefined?qm[351]:1), Q370:+(qm[370]!==undefined?qm[370]:0)};
       _metaCycleType = 208;
     }
-    else if(/^CYCL DEF (?:25|203|205|206|207|220|221|232|233|240|251|252|253|256|257|270)\b/.test(line)){
+    else if(/^CYCL DEF (?:20|21|22|25|203|205|206|207|220|221|232|233|240|251|252|253|256|257|270)\b/.test(line)){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
       var _newCycle={type:parseInt(line.slice(9),10), line:srcLineI, originLine:_metaOriginLine};
       (line.match(/Q\d+\s*=\s*[+-]?\d+\.?\d*/g)||[]).forEach(function(q){ var m=q.match(/^Q0*(\d+)\s*=\s*(.+)/); _newCycle['Q'+m[1]]=pFloat(m[2]); });
       // A pattern is no new machining cycle: the active one and M89 stay.
       if(_newCycle.type===220||_newCycle.type===221) defActiveParams=pendingPattern=_newCycle;
       else if(_newCycle.type===270) defActiveParams=trainDef=_newCycle; // data for Cycle 25, no machining cycle
+      else if(_newCycle.type===20) defActiveParams=contourData=_newCycle; // data for Cycles 21 and 22
       else { modalCycleCall=false; activeCycle=_newCycle; _metaCycleType=_newCycle.type; }
     }
     else if(/^CYCL\s+DEF\s+\d+/.test(line)){
@@ -5305,7 +5351,7 @@ function applyRadiusComp(sub,parseProblems,nominalSub){
 // a contour description, not run as motion: the first block is the starting point
 // with both axes and the radius compensation, then L, C, CC, CR, CT, LP, CP, RND
 // and CHF in the working plane, without spindle axis, feed rates or M functions.
-// The SL pocket cycles (M14) read their subcontours with the same function.
+// Cycles 21 and 22 read their subcontours with the same function.
 function slContourRow(text){
   return normalizeNcBlockWhitespace(String(text||'').toUpperCase().replace(/;.*$/,'')
     .replace(/^[ \t]*\d+[ \t]+(?=[A-Z])/,'').replace(/(\d),(?=\d)/g,'$1.').trim())
@@ -5364,8 +5410,11 @@ function slContourLabelList(u){
 // elements (lines and arcs, z = 0) with RND and CHF already inserted, the radius
 // compensation of the first block, whether the contour is closed, its signed
 // area (> 0 counterclockwise) and the problems at their source rows.
-function slContourFromLabels(lines,label,qVars){
-  var out={label:String(label),line:-1,elements:[],side:'',sideLine:-1,closed:false,start:null,area:0,problems:[],ok:false,missing:false};
+// pocket (optional) is the coordinate transformation at the start of a subcontour
+// of the SL pocket: it is closed with a straight line if necessary, and Cycles 7, 8
+// and 10 may stand before its first block (p. 280); out.transform is the last one.
+function slContourFromLabels(lines,label,qVars,pocket){
+  var out={label:String(label),transform:pocket||null,line:-1,elements:[],side:'',sideLine:-1,closed:false,start:null,area:0,problems:[],ok:false,missing:false};
   var prefix='Contour LBL '+label+': ';
   function err(line,msg){ out.problems.push({line:line,sev:'err',msg:prefix+msg}); }
   function warn(line,msg){ out.problems.push({line:line,sev:'warn',msg:prefix+msg}); }
@@ -5375,7 +5424,19 @@ function slContourFromLabels(lines,label,qVars){
   if(range.open) err(range.line,'LBL 0 missing at the end of the contour subprogram');
   var q={}, key;
   for(key in qVars) if(Object.prototype.hasOwnProperty.call(qVars,key)) q[key]=qVars[key];
-  var pos=null, cc=null, els=[], mods=[], warnedFeed=false, warnedM=false, li;
+  var pos=null, cc=null, els=[], mods=[], warnedFeed=false, warnedM=false, li, open=null;
+  // Returns true for a row of Cycle 7, 8 or 10.
+  function transformRow(u,line){
+    var row=pocket?readTransformRow(u,open,out.transform):null, had=open;
+    if(had&&had.last===0&&(!row||!row.open||row.open!==had)) err(had.line,'CYCL DEF '+had.cycle+'.0 has no sub-block \u2014 program '+had.example);
+    open=row?row.open:null;
+    if(!row) return false;
+    if(open&&open!==had) open.line=line;
+    if(pos){ if(!open||open!==had) err(line,'program coordinate transformations before the first block of the contour'); return true; }
+    row.issues.forEach(function(i){ (i.sev==='err'?err:warn)(line,i.msg); });
+    if(row.next) out.transform=row.next;
+    return true;
+  }
   var NUM='([+-]?\\d+(?:\\.\\d+)?)';
   function value(u,name){ var m=u.match(new RegExp('(?:^|\\s)'+name+NUM)); return m?parseFloat(m[1]):null; }
   function point(x,y){ return {x:x,y:y,z:0}; }
@@ -5400,8 +5461,9 @@ function slContourFromLabels(lines,label,qVars){
       continue;
     }
     if(Object.keys(q).length) u=resolveQLine(u,q);
+    if(transformRow(u,li)) continue;
     var head=(u.match(/^(L|LP|CC|CT|CR|CP|C|RND|CHF)(?=\s|$)/)||[])[1];
-    if(!head){ err(li,'"'+u.split(/\s+/)[0]+'" is not allowed in a contour subprogram, only L, C, CC, CR, CT, LP, CP, RND and CHF (pp. 280-281)'); continue; }
+    if(!head){ err(li,'"'+u.split(/\s+/)[0]+'" is not allowed in a contour subprogram, only L, C, CC, CR, CT, LP, CP, RND and CHF'+(pocket?', and CYCL DEF 7, 8 and 10 before the first block':'')+' (pp. 280-281)'); continue; }
     if(/(?:^|[^A-Z])Q\d/.test(u)||/NAN/.test(u)){ err(li,'a Q parameter of this block has no value'); continue; }
     if(head!=='CC'&&/\sF(?:MAX|AUTO|\+?\d)/.test(u)&&!warnedFeed){ warnedFeed=true; warn(li,'feed rates in a contour subprogram are ignored (p. 280)'); }
     if(/\sM\d+/.test(u)&&!warnedM){ warnedM=true; warn(li,'M functions in a contour subprogram are ignored (p. 280)'); }
@@ -5483,11 +5545,17 @@ function slContourFromLabels(lines,label,qVars){
       addArc(ctEnd,tcx,tcy,Math.hypot(pos.x-tcx,pos.y-tcy),ta0,directedArcSweep(ta0,Math.atan2(ctEnd.y-tcy,ctEnd.x-tcx),den>0?1:-1),li,'CT');
     }
   }
+  transformRow('',range.end);
   if(!out.problems.some(function(p){ return p.sev==='err'; })){
     if(!pos) err(range.line,'the subprogram describes no contour');
     else if(!els.length) err(range.line,'the contour has no element after its starting point');
   }
   if(out.problems.some(function(p){ return p.sev==='err'; })) return out;
+  var gap=Math.hypot(pos.x-out.start.x,pos.y-out.start.y);
+  if(pocket&&gap>=1e-6){
+    if(gap<0.002) pos=els[els.length-1].to=point(out.start.x,out.start.y); // rounded coordinates
+    else addLine(out.start,els[els.length-1].srcLine,'L');
+  }
   out.closed=Math.hypot(pos.x-out.start.x,pos.y-out.start.y)<1e-6;
   // RND and CHF are corners between the element they follow and the next one;
   // in a closed contour the last corner is the one at the starting point.
@@ -5690,26 +5758,24 @@ function cpDistance(pt,p){
   return Math.min(Math.hypot(pt.x-p.cx-p.r*Math.cos(p.a0),pt.y-p.cy-p.r*Math.sin(p.a0)),Math.hypot(pt.x-e.x,pt.y-e.y));
 }
 
-// Residual material of Cycle 25 with Q18 (p. 309): where the disk of the current
-// tool (radius rf) on its path `fine` reaches a point that the coarse roughing tool
-// (radius rc) on its path `coarse` did not reach by more than `accept` (Q446).
+// Residual material of Cycles 25 and 22 with Q18 (pp. 295, 309): where the disk of the
+// current tool (radius rf) on its path `fine` reaches a point that the coarse roughing
+// tool did not reach by more than `accept` (Q446). left(q, limit) is the distance of a
+// point from the cleared area, negative inside; above `limit` it need not be exact.
 // Areas closer than `connect` (Q447) are joined, each one is extended by `extend`
 // (Q448) along the path. Returns [s0, s1] arc lengths of `fine`; in a closed path
 // s1 may pass the end and continues from the start.
-function contourResidualAreas(fine,coarse,rf,rc,accept,connect,extend,closed){
+function contourResidualAreas(fine,left,rf,accept,connect,extend,closed){
   var L=cpPathLength(fine);
   if(!(L>0)) return [];
   var n=Math.min(100000,Math.ceil(L/Math.max(0.02,Math.min(0.25,rf/4)))), step=L/n, dirs=24, flags=[];
   for(var i=0,idx=0,base=0;i<n;i++){
     var s=(i+0.5)*step;
     while(idx<fine.length-1&&s>base+cpLength(fine[idx])){ base+=cpLength(fine[idx]); idx++; }
-    var pl=cpLength(fine[idx]), p=cpPoint(fine[idx],pl>0?Math.min(1,(s-base)/pl):0), worst=-Infinity;
-    for(var d=0;d<dirs&&worst<=accept;d++){
-      var a=2*Math.PI*d/dirs, q={x:p.x+rf*Math.cos(a),y:p.y+rf*Math.sin(a)}, best=Infinity;
-      for(var c=0;c<coarse.length&&best>rc+accept;c++) best=Math.min(best,cpDistance(q,coarse[c]));
-      worst=Math.max(worst,best-rc);
-    }
-    flags.push(worst>accept);
+    var pl=cpLength(fine[idx]), p=cpPoint(fine[idx],pl>0?Math.min(1,(s-base)/pl):0), found=false;
+    if(left(p,accept)>accept-rf) // else the whole disk is in the cleared area
+      for(var d=0;d<dirs&&!found;d++){ var a=2*Math.PI*d/dirs; found=left({x:p.x+rf*Math.cos(a),y:p.y+rf*Math.sin(a)},accept)>accept; }
+    flags.push(found);
   }
   var runs=[];
   for(i=0;i<n;i++) if(flags[i]){
@@ -5745,6 +5811,33 @@ function contourResidualAreas(fine,coarse,rf,rc,accept,connect,extend,closed){
   return runs;
 }
 
+// Writes the moves of a contour cycle into res.moves, from the tool position
+// ctx.start; res.end is the position reached. The paths are pieces like those of
+// cpPoint; an arc runs in chords of cycleArcSegments, the height evenly along the path.
+function planMoves(res,ctx){
+  res.end={x:ctx.start.x,y:ctx.start.y,z:ctx.start.z};
+  function emit(x,y,z,feed,rapid,vertical){
+    var cur=res.end;
+    if(Math.abs(x-cur.x)<1e-9&&Math.abs(y-cur.y)<1e-9&&Math.abs(z-cur.z)<1e-9) return;
+    var fast=!!rapid||!(feed<CYCLE_RAPID_FEED);
+    res.moves.push({x:x,y:y,z:z,feed:fast?9999:feed,rapid:fast,vertical:!!vertical});
+    res.end={x:x,y:y,z:z};
+    if(res.moves.length>PROGRAM_SEGMENT_LIMIT) throw programBudgetError(ctx.line);
+  }
+  function follow(pieces,z,feed){
+    var from=res.end.z, total=Math.abs(z-from)>1e-9?cpPathLength(pieces):0, done=0;
+    pieces.forEach(function(p){
+      var steps=p.type==='line'?1:Math.max(2,Math.ceil(cycleArcSegments(p.r)*Math.abs(p.sweep)/(2*Math.PI))), len=total?cpLength(p):0;
+      for(var s=1;s<=steps;s++){
+        var q=cpPoint(p,s/steps);
+        emit(q.x,q.y,total?from+(z-from)*Math.min(1,(done+len*s/steps)/total):z,feed,false,false);
+      }
+      done+=len;
+    });
+  }
+  return {emit:emit,follow:follow};
+}
+
 // Cycle 25 CONTOUR TRAIN (pp. 306-310) with the data of Cycle 270 (pp. 304-305).
 // ctx: contour (slContourFromLabels), start (tool position), effR (R + DR),
 // spindleDir, mirrored, toolCallFeed, getTool, line. The moves are in programmed
@@ -5755,8 +5848,7 @@ function contourTrainPlan(cy,ctx){
   var EPS=1e-6, c=ctx.contour, train=cy.train||null;
   function mm(v){ return String(Math.round(v*1000)/1000)+' mm'; }
   function fail(msg,line){ res.error=msg; res.errorLine=line===undefined?null:line; return res; }
-  var cur={x:ctx.start.x,y:ctx.start.y,z:ctx.start.z};
-  res.end=cur;
+  var move=planMoves(res,ctx), emit=move.emit, follow=move.follow;
   if(cy.Q1>0) return fail('Q1 milling depth must be negative (below surface); got +'+cy.Q1);
   if(cy.Q1===0) return res; // p. 307: DEPTH = 0, the cycle is not run
   var side=c.side==='RL'||c.side==='RR'?c.side:'R0';
@@ -5784,9 +5876,13 @@ function contourTrainPlan(cy,ctx){
     var coarse=contourToolPath(c.elements,side,rc+allowance,c.closed);
     var coarsePieces=[], found=[]; // empty when the coarse tool fits nowhere: the whole contour is left
     coarse.chains.forEach(function(chain){ coarsePieces=coarsePieces.concat(chain.pieces); });
+    var left=function(q,limit){
+      for(var c=0,best=Infinity;c<coarsePieces.length&&best>rc+limit;c++) best=Math.min(best,cpDistance(q,coarsePieces[c]));
+      return best-rc;
+    };
     path.chains.forEach(function(chain){
       var pieces=chain.pieces, L=cpPathLength(pieces);
-      contourResidualAreas(pieces,coarsePieces,ctx.effR,rc,cy.Q446!==undefined?cy.Q446:0.01,cy.Q447!==undefined?cy.Q447:10,
+      contourResidualAreas(pieces,left,ctx.effR,cy.Q446!==undefined?cy.Q446:0.01,cy.Q447!==undefined?cy.Q447:10,
         cy.Q448!==undefined?cy.Q448:2,chain.closed).forEach(function(span){
         found.push({whole:span[1]-span[0]>=L-1e-9,
           pieces:span[1]>L+1e-9?cpPathPart(pieces,span[0],L).concat(cpPathPart(pieces,0,span[1]-L)):cpPathPart(pieces,span[0],span[1])});
@@ -5813,23 +5909,6 @@ function contourTrainPlan(cy,ctx){
   }
   function rate(v){ return v==='FAUTO'?ctx.toolCallFeed:v; }
   var plungeF=rate(cy.Q11), millF=rate(cy.Q12), clear=cy.Q7;
-  function emit(x,y,z,feed,rapid,vertical){
-    if(Math.abs(x-cur.x)<1e-9&&Math.abs(y-cur.y)<1e-9&&Math.abs(z-cur.z)<1e-9) return;
-    var fast=!!rapid||!(feed<CYCLE_RAPID_FEED);
-    res.moves.push({x:x,y:y,z:z,feed:fast?9999:feed,rapid:fast,vertical:!!vertical});
-    cur={x:x,y:y,z:z};
-    if(res.moves.length>PROGRAM_SEGMENT_LIMIT) throw programBudgetError(ctx.line);
-  }
-  function follow(pieces,z,feed){
-    pieces.forEach(function(p){
-      if(p.type==='line'){ emit(p.end.x,p.end.y,z,feed,false,false); return; }
-      var steps=Math.max(2,Math.ceil(cycleArcSegments(p.r)*Math.abs(p.sweep)/(2*Math.PI)));
-      for(var s=1;s<=steps;s++){
-        var a=p.a0+p.sweep*s/steps;
-        emit(p.cx+p.r*Math.cos(a),p.cy+p.r*Math.sin(a),z,feed,false,false);
-      }
-    });
-  }
   // Approach and departure of Cycle 270 (Q390 1 to 3) as APPR/DEP CT, LT, LN;
   // the tool is on the side of the compensation relative to its travel.
   var form=train&&train.Q390>=1&&train.Q390<=3?['','CT','LT','LN'][train.Q390]:'';
@@ -5857,21 +5936,20 @@ function contourTrainPlan(cy,ctx){
       var fresh=k===0||cy.Q15!==0, lastLevel=k===levels.length-1, z=levels[k];
       if(fresh){
         var a=area.whole?approach(pieces,reversed):{entry:_rcPrimitiveStart(pieces[0]),prims:[]};
-        var prevZ=k===0?cy.Q5:levels[k-1];
-        if(cur.z<clear-EPS) emit(cur.x,cur.y,clear,9999,true,true);
-        emit(a.entry.x,a.entry.y,cur.z,9999,true,false);
-        if(cur.z>prevZ+2+EPS) emit(cur.x,cur.y,prevZ+2,9999,true,true); // 2 mm above the last level: interpretation
-        emit(cur.x,cur.y,z,plungeF,false,false);
+        var prevZ=k===0?cy.Q5:levels[k-1], at=a.entry;
+        if(res.end.z<clear-EPS) emit(res.end.x,res.end.y,clear,9999,true,true);
+        emit(at.x,at.y,res.end.z,9999,true,false);
+        if(res.end.z>prevZ+2+EPS) emit(at.x,at.y,prevZ+2,9999,true,true); // 2 mm above the last level: interpretation
+        emit(at.x,at.y,z,plungeF,false,false);
         follow(a.prims,z,millF);
-      } else emit(cur.x,cur.y,z,plungeF,false,false); // Q15=0: plunge at the end and go back
+      } else emit(res.end.x,res.end.y,z,plungeF,false,false); // Q15=0: plunge at the end and go back
       follow(pieces,z,millF);
       if(cy.Q15!==0||lastLevel){
         if(area.whole) follow(departure(pieces,reversed),z,millF);
-        emit(cur.x,cur.y,clear,9999,true,true);
+        emit(res.end.x,res.end.y,clear,9999,true,true);
       }
     }
   });
-  res.end=cur;
   return res;
 }
 
@@ -5900,6 +5978,888 @@ function contourTrainRun(lines,cy,train,contourDef,qVars,ctx){
   var plan=contourTrainPlan(cyc,opts);
   plan.warnings.forEach(function(w){ if(w.msg) add(w.line,'warn',name+w.msg); else add(ctx.line,'warn',name+w); });
   if(plan.error){ add(plan.errorLine!==null?plan.errorLine:ctx.line,'err',name+plan.error+' \u2014 no cutting path generated'); return out; }
+  out.plan=plan;
+  return out;
+}
+
+// ---------- SL contour pocket: Cycles 20 CONTOUR DATA, 21 PILOT DRILLING, 22 ROUGH-OUT ----------
+// Cycles manual pp. 280-296. The subcontours of Cycle 14 are combined to one area
+// (slCombine). Its boundary stays exact: lines and arcs with the area on their left.
+// The tool center runs on curves at a constant distance from the boundary (slOffset),
+// again exact lines and arcs, so nothing is approximated before the path is played.
+var SL_TOL=2e-4; // two times the input resolution: contours nearer than this touch
+
+// Path piece (line or arc) with its end points s and e, length and bounding box.
+function slPiece(p,line){
+  var out={type:p.type,srcLine:line===undefined?p.srcLine:line};
+  if(p.type==='line'){ out.start={x:p.start.x,y:p.start.y,z:0}; out.end={x:p.end.x,y:p.end.y,z:0}; }
+  else { out.cx=p.cx; out.cy=p.cy; out.r=p.r; out.a0=p.a0; out.sweep=p.sweep; out.z0=out.z1=0; }
+  out.s=cpPoint(out,0); out.e=cpPoint(out,1); out.len=cpLength(out);
+  out.x0=Math.min(out.s.x,out.e.x); out.x1=Math.max(out.s.x,out.e.x);
+  out.y0=Math.min(out.s.y,out.e.y); out.y1=Math.max(out.s.y,out.e.y);
+  if(p.type==='arc'){
+    var a=Math.min(p.a0,p.a0+p.sweep), b=Math.max(p.a0,p.a0+p.sweep), q=Math.ceil(a/(Math.PI/2)-1e-9);
+    for(var k=0;k<4&&(q+k)*Math.PI/2<=b+1e-9;k++){
+      var m=(((q+k)%4)+4)%4;
+      if(m===0) out.x1=p.cx+p.r; else if(m===1) out.y1=p.cy+p.r; else if(m===2) out.x0=p.cx-p.r; else out.y0=p.cy-p.r;
+    }
+  }
+  return out;
+}
+function slPart(p,t0,t1){
+  if(t0<=0&&t1>=1) return p;
+  var part=slPiece(cpPart(p,t0,t1),p.srcLine); part.from=p.from;
+  return part;
+}
+function slReverse(p){ return slPiece(cpReverse(p),p.srcLine); }
+
+// How often closed pieces run around a point (counterclockwise positive), exact
+// for arcs: between an arc and its chord the arc passes on the other side.
+function slWinding(pieces,pt){
+  var sum=0;
+  for(var i=0;i<pieces.length;i++){
+    var p=pieces[i], arc=p.type==='arc', n=arc?Math.max(1,Math.ceil(Math.abs(p.sweep)/Math.PI-1e-9)):1;
+    var ax=p.s.x-pt.x, ay=p.s.y-pt.y, within=arc&&Math.hypot(pt.x-p.cx,pt.y-p.cy)<p.r, dir=p.sweep>=0?1:-1;
+    for(var k=1;k<=n;k++){
+      var b=k===n?p.e:cpPoint(p,k/n), bx=b.x-pt.x, by=b.y-pt.y, turn=Math.atan2(ax*by-ay*bx,ax*bx+ay*by);
+      if(within&&turn*dir<0) turn+=dir*2*Math.PI; // also -PI, a point on the chord
+      sum+=turn;
+      ax=bx; ay=by;
+    }
+  }
+  return Math.round(sum/(2*Math.PI));
+}
+
+// Distance of a point from the nearest piece, at most `limit`.
+function slDistance(pt,pieces,limit){
+  var best=limit===undefined?Infinity:limit;
+  for(var i=0;i<pieces.length;i++){
+    var p=pieces[i], dx=Math.max(p.x0-pt.x,0,pt.x-p.x1), dy=Math.max(p.y0-pt.y,0,pt.y-p.y1);
+    if(dx>=best||dy>=best||dx*dx+dy*dy>=best*best) continue;
+    var d=cpDistance(pt,p);
+    if(d<best) best=d;
+  }
+  return best;
+}
+
+// Parameters 0...1 at which the other pieces meet p, sorted, with 0 and 1.
+function slCuts(p,list){
+  var ts=[0,1], M=1e-3;
+  function add(pt){
+    var t=p.type==='line'?((pt.x-p.start.x)*(p.end.x-p.start.x)+(pt.y-p.start.y)*(p.end.y-p.start.y))/(p.len*p.len)
+      :_rcDirectedAngle(p.a0,Math.atan2(pt.y-p.cy,pt.x-p.cx),p.sweep>=0?1:-1)/p.sweep;
+    if(t>0&&t<1) ts.push(t);
+  }
+  for(var i=0;i<list.length;i++){
+    var q=list[i];
+    if(q===p||q.x0>p.x1+M||q.x1<p.x0-M||q.y0>p.y1+M||q.y1<p.y0-M) continue;
+    _rcFiniteIntersections(p,q).forEach(add);
+    if(cpDistance(q.s,p)<SL_TOL) add(q.s);
+    if(cpDistance(q.e,p)<SL_TOL) add(q.e);
+  }
+  return ts.sort(function(a,b){ return a-b; });
+}
+
+function slLength(pieces){ var l=0; for(var i=0;i<pieces.length;i++) l+=pieces[i].len; return l; }
+function slArea(pieces){
+  var a=0;
+  pieces.forEach(function(p){
+    a+=p.s.x*p.e.y-p.e.x*p.s.y;
+    if(p.type==='arc') a+=p.r*p.r*(p.sweep-Math.sin(p.sweep));
+  });
+  return a/2;
+}
+
+// Angle from the direction in which piece a ends to the one in which b starts,
+// -PI to PI. When b goes straight back, the curvature tells on which side of a it
+// lies: PI = the two pieces close a gap, -PI = they are the two sides of a tip.
+function slTurn(a,b){
+  var t=_rcTangent(a,true), u=_rcTangent(b,false), turn=Math.atan2(_rcCross(t,u),_rcDot(t,u));
+  function bend(p){ return p.type==='line'?0:(p.sweep>=0?1:-1)/p.r; }
+  return Math.abs(turn)>Math.PI-1e-4?(bend(a)+bend(b)<0?Math.PI:-Math.PI):turn;
+}
+
+// Connects pieces to closed loops with the area on their left. Where several pieces
+// start, the loop takes the first one clockwise from where it came, which keeps
+// areas that touch in one point apart. Splinters that lead nowhere are dropped.
+function slChain(pieces){
+  var loops=[], used=pieces.map(function(){ return false; });
+  var order=pieces.map(function(p,i){ return i; }).sort(function(a,b){ return pieces[b].len-pieces[a].len; });
+  function next(path,reach){
+    var last=pieces[path[path.length-1]], best=-1, bestTurn=0;
+    for(var j=0;j<pieces.length;j++){
+      if((used[j]&&j!==path[0])||Math.abs(pieces[j].s.x-last.e.x)>reach||Math.abs(pieces[j].s.y-last.e.y)>reach) continue;
+      var turn=slTurn(last,pieces[j]);
+      if(best<0||turn>bestTurn){ best=j; bestTurn=turn; }
+    }
+    return best;
+  }
+  order.forEach(function(first){
+    if(used[first]) return;
+    var path=[first], closed=false; used[first]=true;
+    while(path.length){
+      var j=next(path,2*SL_TOL);
+      if(j<0) j=next(path,0.01);
+      if(j<0&&pieces[path[path.length-1]].len<0.05&&path.length>1){ path.pop(); continue; }
+      if(j<0) j=next(path,0.1);
+      if(j<0) break;
+      if(j===first){ closed=true; break; }
+      used[j]=true; path.push(j);
+    }
+    var list=path.map(function(k){ return pieces[k]; }), len=slLength(list);
+    if(!closed&&len<0.05) return;
+    loops.push({pieces:list,closed:closed,len:len,area:slArea(list)});
+  });
+  return loops;
+}
+
+// An area with its boundary pieces. A corner that points into the area has an arc
+// of the tool center around it: joints are {x, y, a0, sweep}, clockwise.
+function slRegion(pieces){
+  var loops=slChain(pieces), joints=[], own=[];
+  loops.forEach(function(loop){
+    var n=loop.pieces.length;
+    for(var i=0;i<n;i++){
+      own.push(loop.pieces[i]);
+      if(i===n-1&&!loop.closed) continue;
+      var a=loop.pieces[i], b=loop.pieces[(i+1)%n], t=_rcTangent(a,true), turn=slTurn(a,b);
+      if(turn<-1e-7) joints.push({x:a.e.x,y:a.e.y,a0:Math.atan2(t.x,-t.y),sweep:turn,srcLine:b.srcLine});
+    }
+  });
+  return {pieces:own,loops:loops,joints:joints,closed:loops.every(function(l){ return l.closed; })};
+}
+
+// The curves of the area at the distance d from its boundary, as loops. Every curve
+// at this distance belongs to the offset of an element or to an arc around a corner;
+// of these the parts stay that are not nearer to another element. A larger tolerance
+// is for contours that touch or fit the tool only within their last decimal.
+// reached (optional) gets true for every boundary piece that has a part.
+function slOffset(region,d,reached){
+  var all=[], parts=[];
+  region.pieces.forEach(function(p,i){
+    var o;
+    if(p.type==='line'){
+      var nx=-(p.end.y-p.start.y)/p.len*d, ny=(p.end.x-p.start.x)/p.len*d;
+      o={type:'line',start:{x:p.start.x+nx,y:p.start.y+ny},end:{x:p.end.x+nx,y:p.end.y+ny}};
+    } else {
+      var r=p.r-(p.sweep>=0?d:-d);
+      if(r<1e-6) return;
+      o={type:'arc',cx:p.cx,cy:p.cy,r:r,a0:p.a0,sweep:p.sweep};
+    }
+    o=slPiece(o,p.srcLine); o.from=i; all.push(o);
+  });
+  region.joints.forEach(function(j){ all.push(slPiece({type:'arc',cx:j.x,cy:j.y,r:d,a0:j.a0,sweep:j.sweep},j.srcLine)); });
+  // Two points: where contours touch, one point may have the distance by chance.
+  function distance(p,a,b){
+    var one=slDistance(cpPoint(p,(a+b)/2),region.pieces,d);
+    return one<d-SL_TOL?one:Math.min(one,slDistance(cpPoint(p,a+(b-a)*0.37),region.pieces,d));
+  }
+  all.forEach(function(p){
+    if(!(p.len>1e-7)) return;
+    var ts=slCuts(p,all), last=0;
+    for(var k=1;k<ts.length;k++){
+      if((ts[k]-last)*p.len<1e-6&&k<ts.length-1) continue;
+      var dist=distance(p,last,ts[k]);
+      if(dist>=d-SL_TOL&&(ts[k]-last)*p.len>=1e-7) parts.push({p:p,t0:last,t1:ts[k],off:d-dist});
+      last=ts[k];
+    }
+  });
+  var best=null, bestOpen=Infinity;
+  [2e-6,3e-5,SL_TOL].forEach(function(tol){
+    if(!parts.length||bestOpen===0) return;
+    var kept=[], run=null;
+    function close(){ if(run) kept.push(slPart(run.p,run.t0,run.t1)); run=null; }
+    parts.forEach(function(q){
+      if(q.off>tol){ close(); return; }
+      if(run&&run.p===q.p&&run.t1===q.t0) run.t1=q.t1;
+      else { close(); run={p:q.p,t0:q.t0,t1:q.t1}; }
+    });
+    close();
+    var loops=slChain(kept), open=loops.filter(function(l){ return !l.closed; }).length;
+    if(loops.length&&open<bestOpen){ best=loops; bestOpen=open; }
+  });
+  if(best&&reached) best.forEach(function(l){ l.pieces.forEach(function(p){ if(p.from!==undefined) reached[p.from]=true; }); });
+  return best||[];
+}
+
+// True when a loop lies in an outer loop; they may touch, so several points decide.
+function slWithin(outer,loop){
+  var votes=0, n=loop.pieces.length;
+  for(var k=0;k<5;k++) votes+=slWinding(outer.pieces,cpPoint(loop.pieces[Math.floor(k*n/5)],0.13+0.17*k))!==0?1:-1;
+  return votes>0;
+}
+
+// Connected areas of the tool center: each has one loop around it and a loop around
+// every island in it. A path without an area (slot as wide as the tool) is one too.
+function slAreas(loops,d){
+  var areas=[], holes=[];
+  loops.forEach(function(l){
+    if(l.area<-1e-3*l.len) holes.push(l); else areas.push({d:d,outer:l,loops:[l],children:[]});
+  });
+  areas.sort(function(a,b){ return a.outer.area-b.outer.area; });
+  holes.forEach(function(h){
+    for(var i=0;i<areas.length;i++){
+      if(slWithin(areas[i].outer,h)){ areas[i].loops.push(h); return; }
+    }
+  });
+  return areas;
+}
+
+// All laps of the tool center: the areas at the distance first, first + step, ...,
+// each area with the smaller areas inside it as children. With a step larger than
+// the tool radius R one more lap clears the core that would stay in the middle.
+function slLevels(region,first,step,R,line,reached){
+  var root=slAreas(slOffset(region,first,reached),first), level=root, count=0;
+  function attach(parents,children){
+    children.forEach(function(c){
+      for(var i=0;i<parents.length;i++) if(slWithin(parents[i].outer,c.outer)){ parents[i].children.push(c); return; }
+    });
+    return children;
+  }
+  for(var i=1;level.length;i++){
+    count+=level.length;
+    if(i>3000||count>20000) throw programBudgetError(line);
+    var d=first+i*step, next=attach(level,slAreas(slOffset(region,d),d));
+    if(step>R+1e-9){
+      var ends=level.filter(function(a){ return !a.children.length; });
+      if(ends.length){
+        var rest=slAreas(slOffset(region,d-step+R+1e-3),0), core=null;
+        ends.forEach(function(a){
+          if(!rest.some(function(r){ return slWithin(a.outer,r.outer); })) return;
+          if(!core) core=slAreas(slOffset(region,d-step/2),d-step/2);
+          attach([a],core);
+        });
+      }
+    }
+    level=next;
+  }
+  return root;
+}
+
+// The point of an area farthest from the boundary, in a long passage its middle:
+// where Cycle 22 plunges and Cycle 21 drills. {x, y, d}
+function slDeepest(region,area){
+  var x0=Infinity, x1=-Infinity, y0=Infinity, y1=-Infinity, low=area.d, loop0=area.outer, loop=loop0;
+  loop.pieces.forEach(function(p){ x0=Math.min(x0,p.x0); x1=Math.max(x1,p.x1); y0=Math.min(y0,p.y0); y1=Math.max(y1,p.y1); });
+  for(var high=low+Math.min(x1-x0,y1-y0)/2+0.01;high-low>0.005;){
+    var d=(low+high)/2, found=null;
+    slOffset(region,d).forEach(function(l){ if((!found||l.len>found.len)&&slWithin(loop0,l)) found=l; });
+    if(found){ low=d; loop=found; } else high=d;
+  }
+  var longest=loop.pieces[0], best;
+  loop.pieces.forEach(function(p){ if(p.len>longest.len+1e-6) longest=p; });
+  if(loop.len<1&&low>area.d){ // around the deepest point
+    x0=y0=Infinity; x1=y1=-Infinity;
+    loop.pieces.forEach(function(p){ x0=Math.min(x0,p.x0); x1=Math.max(x1,p.x1); y0=Math.min(y0,p.y0); y1=Math.max(y1,p.y1); });
+    best={x:(x0+x1)/2,y:(y0+y1)/2};
+  } else best=cpPoint(longest,0.5);
+  function round(v){ return Math.round(v*1e4)/1e4; }
+  best={x:round(best.x),y:round(best.y)};
+  best.d=slDistance(best,region.pieces);
+  for(var h=low>area.d?0.0128:0;h>=1e-4;){
+    var step=null;
+    for(var k=0;k<8;k++){
+      var a=k*Math.PI/4, q={x:round(best.x+h*Math.cos(a)),y:round(best.y+h*Math.sin(a))};
+      q.d=slDistance(q,region.pieces);
+      if(q.d>(step||best).d+1e-6) step=q;
+    }
+    if(step) best=step; else h/=2;
+  }
+  return best;
+}
+
+// Nearest point of a loop: its arc length s and place.
+function slNearest(loop,pt){
+  var best=null, base=0;
+  loop.pieces.forEach(function(p){
+    var t;
+    if(p.type==='line'){
+      var dx=p.end.x-p.start.x, dy=p.end.y-p.start.y, l2=dx*dx+dy*dy;
+      t=l2>0?Math.max(0,Math.min(1,((pt.x-p.start.x)*dx+(pt.y-p.start.y)*dy)/l2)):0;
+    } else {
+      var rel=_rcDirectedAngle(p.a0,Math.atan2(pt.y-p.cy,pt.x-p.cx),p.sweep>=0?1:-1)/p.sweep;
+      t=rel<=1?rel:(Math.hypot(pt.x-p.s.x,pt.y-p.s.y)<=Math.hypot(pt.x-p.e.x,pt.y-p.e.y)?0:1);
+    }
+    var q=cpPoint(p,t), d=Math.hypot(q.x-pt.x,q.y-pt.y);
+    if(!best||d<best.dist-1e-9) best={s:base+t*p.len,x:q.x,y:q.y,dist:d,loop:loop};
+    base+=p.len;
+  });
+  return best;
+}
+// The way along a loop from arc length s0 to s1, forwards or backwards.
+function slAlong(loop,s0,s1,forward){
+  if(!forward) return cpPathReverse(slAlong(loop,s1,s0,true));
+  if(s1>=s0-1e-9||!loop.closed) return cpPathPart(loop.pieces,Math.min(s0,s1),Math.max(s0,s1));
+  return cpPathPart(loop.pieces,s0,loop.len).concat(cpPathPart(loop.pieces,0,s1));
+}
+function slLine(a,b){ return {type:'line',start:{x:a.x,y:a.y,z:0},end:{x:b.x,y:b.y,z:0}}; }
+
+// True when the tool center may go straight from a to b: at least d from the boundary.
+function slClear(region,a,b,d){
+  var l=slPiece(slLine(a,b)), limit=d-2*SL_TOL;
+  if(l.len<1e-9) return true;
+  for(var i=0;i<region.pieces.length;i++){
+    var p=region.pieces[i];
+    if(p.x0>l.x1+d||p.x1<l.x0-d||p.y0>l.y1+d||p.y1<l.y0-d) continue;
+    if(cpDistance(a,p)<limit||cpDistance(b,p)<limit||cpDistance(p.s,l)<limit||cpDistance(p.e,l)<limit) return false;
+    if(_rcFiniteIntersections(l,p).length) return false;
+    if(p.type==='arc'){
+      var t=((p.cx-a.x)*(b.x-a.x)+(p.cy-a.y)*(b.y-a.y))/(l.len*l.len);
+      if(t>0&&t<1&&cpDistance(cpPoint(l,t),p)<limit) return false;
+    }
+  }
+  return true;
+}
+
+// Shortest straight connections that make one net of all loops of an area.
+function slBridges(area){
+  if(area.bridges) return area.bridges;
+  var loops=area.loops, pairs=[], group=loops.map(function(l,i){ return i; });
+  function nearestPair(a,b){
+    var best=null;
+    function test(pt,from,to){
+      var n=slNearest(to,pt);
+      if(!best||n.dist<best.dist) best={dist:n.dist,ends:[slNearest(from,pt),n]};
+    }
+    a.pieces.forEach(function(p){ test(p.s,a,b); });
+    b.pieces.forEach(function(p){ test(p.s,b,a); });
+    // The nearest points of an arc lie on the line through its center.
+    a.pieces.forEach(function(p){ if(p.type==='arc') test(slNearest(b,{x:p.cx,y:p.cy}),b,a); });
+    b.pieces.forEach(function(p){ if(p.type==='arc') test(slNearest(a,{x:p.cx,y:p.cy}),a,b); });
+    for(var k=0;k<4;k++){ var e=best.ends[1]; test({x:e.x,y:e.y},e.loop,best.ends[0].loop); }
+    return best;
+  }
+  for(var i=0;i<loops.length;i++) for(var j=i+1;j<loops.length;j++){ var pair=nearestPair(loops[i],loops[j]); pair.i=i; pair.j=j; pairs.push(pair); }
+  pairs.sort(function(a,b){ return a.dist-b.dist; });
+  area.bridges=pairs.filter(function(p){
+    var a=group[p.i], b=group[p.j];
+    if(a===b) return false;
+    group=group.map(function(g){ return g===b?a:g; });
+    return true;
+  });
+  return area.bridges;
+}
+
+// Way of the tool center from a to b at depth, without leaving the area: straight
+// where possible, otherwise along its loops around the islands. hug: follow the
+// contour even where a straight line is possible (Q404 = 0).
+function slRoute(region,area,a,b,hug){
+  if(Math.hypot(a.x-b.x,a.y-b.y)<1e-9) return [];
+  if(!hug&&slClear(region,a,b,area.d)) return [slLine(a,b)];
+  function drop(pt){
+    var best=null;
+    area.loops.forEach(function(l){ var n=slNearest(l,pt); if(!best||n.dist<best.dist) best=n; });
+    return best;
+  }
+  var from=drop(a), to=drop(b), nodes=[from,to], links=[];
+  slBridges(area).forEach(function(p){ links.push([nodes.length,nodes.length+1]); nodes.push(p.ends[0],p.ends[1]); });
+  var dist=nodes.map(function(){ return Infinity; }), done=[], via=[];
+  dist[0]=0;
+  for(;;){
+    var k=-1, i;
+    for(i=0;i<nodes.length;i++) if(!done[i]&&dist[i]<Infinity&&(k<0||dist[i]<dist[k])) k=i;
+    if(k<0||k===1) break;
+    done[k]=true;
+    var reach=function(j,cost,way){ if(!done[j]&&dist[k]+cost<dist[j]){ dist[j]=dist[k]+cost; via[j]={from:k,way:way}; } };
+    for(i=0;i<nodes.length;i++) if(i!==k&&nodes[i].loop===nodes[k].loop){
+      var L=nodes[k].loop.len, ahead=nodes[i].s-nodes[k].s, closed=nodes[k].loop.closed;
+      if(closed||ahead>=0) reach(i,(ahead+L)%L,1);
+      if(closed||ahead<0) reach(i,(L-ahead)%L,-1);
+    }
+    links.forEach(function(l){ if(l[0]===k) reach(l[1],Math.hypot(nodes[l[0]].x-nodes[l[1]].x,nodes[l[0]].y-nodes[l[1]].y),0);
+      if(l[1]===k) reach(l[0],Math.hypot(nodes[l[0]].x-nodes[l[1]].x,nodes[l[0]].y-nodes[l[1]].y),0); });
+  }
+  if(dist[1]===Infinity) return null;
+  var way=[];
+  for(var at=1;at!==0;at=via[at].from){
+    var v=via[at], n0=nodes[v.from], n1=nodes[at];
+    way=(v.way===0?[slLine(n0,n1)]:slAlong(n0.loop,n0.s,n1.s,v.way>0)).concat(way);
+  }
+  way=[slLine(a,from)].concat(way,[slLine(to,b)]).filter(function(p){ return cpLength(p)>1e-9; });
+  if(hug) return way;
+  // Straight past the corners that the way does not need.
+  var out=[], cur=a;
+  for(var w=0;w<way.length;w++){
+    var far=-1;
+    for(var j2=way.length-1;j2>w&&far<0;j2--) if(slClear(region,cur,cpPoint(way[j2],1),area.d)) far=j2;
+    if(far>=0){ out.push(slLine(cur,cpPoint(way[far],1))); w=far; } else out.push(way[w]);
+    cur=cpPoint(way[w],1);
+  }
+  return out;
+}
+
+// Boundary pieces of one subcontour, counterclockwise and without gaps: a programmed
+// C may end 0.0001 mm beside its circle, its arc then runs through both end points.
+function slBoundary(elements){
+  var n=elements.length, pieces=elements.map(function(e,i){
+    var from=elements[(i+n-1)%n].to, to=e.to, dx=to.x-from.x, dy=to.y-from.y, chord=Math.hypot(dx,dy);
+    if(e.type==='line') return slPiece({type:'line',start:from,end:to},e.srcLine);
+    if(chord<1e-6) return slPiece(_rcNominalPrimitive(e),e.srcLine);
+    var mx=(from.x+to.x)/2, my=(from.y+to.y)/2, h=(dx*(e.cy-my)-dy*(e.cx-mx))/chord, cx=mx-dy/chord*h, cy=my+dx/chord*h;
+    var a0=Math.atan2(from.y-cy,from.x-cx), sweep=_rcDirectedAngle(a0,Math.atan2(to.y-cy,to.x-cx),e.sweep>=0?1:-1);
+    return slPiece({type:'arc',cx:cx,cy:cy,r:Math.hypot(chord/2,h),a0:a0,sweep:sweep},e.srcLine);
+  }).filter(function(p){ return p.len>1e-7; });
+  return slArea(pieces)<0?pieces.reverse().map(slReverse):pieces;
+}
+
+// Combines the subcontours of Cycle 14 to one area (pp. 284-286). contours: results
+// of slContourFromLabels with `pocket`. Overlapping pockets: the sum when the first
+// one starts outside the other, the intersection when it starts inside. Islands are
+// taken away; an island and a pocket on it may lie in a pocket in any order.
+// Returns {region, problems}; region is null when nothing can be machined.
+function slCombine(contours){
+  var out={region:null,problems:[]}, OFF=5e-4;
+  function note(c,sev,msg){ out.problems.push({line:c.sideLine>=0?c.sideLine:c.line,sev:sev,msg:'Contour LBL '+c.label+': '+msg}); }
+  var list=contours.map(function(c){
+    var pieces=slBoundary(c.elements), b={x0:Infinity,y0:Infinity,x1:-Infinity,y1:-Infinity};
+    pieces.forEach(function(p){ b.x0=Math.min(b.x0,p.x0); b.y0=Math.min(b.y0,p.y0); b.x1=Math.max(b.x1,p.x1); b.y1=Math.max(b.y1,p.y1); });
+    return {c:c,pieces:pieces,box:b,pocket:c.pocket,start:c.start,parts:[]};
+  }), all=[];
+  list.forEach(function(s){ all=all.concat(s.pieces); });
+  function within(s,pt){
+    var b=s.box;
+    return pt.x>b.x0&&pt.x<b.x1&&pt.y>b.y0&&pt.y<b.y1?slWinding(s.pieces,pt):0;
+  }
+  // Pieces between all points where the contours meet; every one lies completely
+  // inside, outside or on each of the others.
+  list.forEach(function(s,i){
+    var crossed=false;
+    s.pieces.forEach(function(p){
+      var ts=slCuts(p,all), last=0;
+      for(var k=1;k<ts.length;k++){
+        if((ts[k]-last)*p.len<2e-3&&k<ts.length-1) continue;
+        var part={p:p,t0:last,t1:ts[k],w:[]}, mid=cpPoint(p,(last+ts[k])/2);
+        last=ts[k];
+        var t=_rcTangent(slPart(p,part.t0,(part.t0+part.t1)/2),true);
+        part.left={x:mid.x-t.y*OFF,y:mid.y+t.x*OFF}; part.right={x:mid.x+t.y*OFF,y:mid.y-t.x*OFF};
+        for(var j=0;j<list.length;j++) part.w.push([within(list[j],part.left)!==0,within(list[j],part.right)!==0]);
+        var l=within(s,part.left), r=within(s,part.right);
+        if(l!==r&&(l!==1||r!==0)&&(part.t1-part.t0)*p.len>0.01) crossed=true;
+        s.parts.push(part);
+      }
+    });
+    if(crossed) note(s.c,'err','the contour crosses itself');
+  });
+  if(out.problems.length) return out;
+  // How contour b lies to contour a.
+  function relation(a,b){
+    var i=list.indexOf(a), j=list.indexOf(b), seen={};
+    a.parts.forEach(function(p){ var w=p.w[j]; seen[w[0]&&w[1]?'aIn':(w[0]||w[1]?'on':'aOut')]=true; });
+    b.parts.forEach(function(p){ var w=p.w[i]; seen[w[0]&&w[1]?'bIn':(w[0]||w[1]?'on':'bOut')]=true; });
+    if(!seen.aOut&&!seen.bIn) return seen.bOut||seen.aIn?'inside':'same'; // a lies in b
+    if(!seen.bOut&&!seen.aIn) return 'around';
+    return seen.aIn||seen.bIn||(seen.on&&a.parts.some(function(p){ return p.w[j][0]&&!p.w[j][1]; }))?'overlap':'apart';
+  }
+  function startsIn(a,b){
+    return within(b,a.start)!==0&&slDistance(a.start,b.pieces,0.001)>=0.001;
+  }
+  function name(s){ return 'LBL '+s.c.label; }
+  var pockets=list.filter(function(s){ return s.pocket; }), islands=list.filter(function(s){ return !s.pocket; });
+  if(!pockets.length){ note(list[0].c,'err','the contour has only islands \u2014 at least one subcontour must be a pocket (p. 280)'); return out; }
+  // An island that lies in a pocket carries the pockets on top of it.
+  function onIsland(p,q){
+    return islands.some(function(i){ var a=relation(p,i), b=relation(i,q); return a==='inside'&&b==='inside'; });
+  }
+  // A group is a sum or an intersection of pockets: a function of the sides w.
+  var groups=[];
+  pockets.forEach(function(p){
+    var id=list.indexOf(p), hit=null, joined={members:[p],test:function(w){ return w[id]; }};
+    groups=groups.filter(function(g){
+      var over=g.members.filter(function(m){ return relation(m,p)!=='apart'&&!onIsland(m,p)&&!onIsland(p,m); });
+      if(!over.length) return true;
+      over.forEach(function(m){
+        var r=relation(m,p), cut=startsIn(m,p);
+        if(r==='same') note(p.c,'warn','is the same contour as '+name(m));
+        else if(r!=='overlap'){
+          var inner=r==='inside'?m:p, outer=r==='inside'?p:m;
+          note(inner.c,'warn','the pocket lies completely in the pocket '+name(outer)+(cut?', only the inner one is machined':' and has no effect')+
+            '; an island needs the other radius compensation (p. 280)');
+        }
+        if(hit===null) hit=cut;
+        else if(hit!==cut) note(p.c,'warn','the pockets it overlaps ask for a sum and for an intersection, the first one decides (pp. 285-286)');
+      });
+      var a=g.test, b=joined.test;
+      joined={members:g.members.concat(joined.members),test:hit?function(w){ return a(w)&&b(w); }:function(w){ return a(w)||b(w); }};
+      return false;
+    });
+    groups.push(joined);
+  });
+  islands.forEach(function(i){
+    i.cuts=groups.map(function(g){
+      return !(g.members.every(function(m){ return relation(m,i)==='inside'; })&&pockets.some(function(p){ return relation(i,p)==='inside'; }));
+    });
+    var over=pockets.filter(function(p){ return relation(i,p)!=='apart'; });
+    if(!over.length) note(i.c,'warn','the island lies outside every pocket and has no effect');
+    else if(!over.some(function(p){ return startsIn(i,p); }))
+      note(i.c,'warn','the island must start inside the pocket (p. 286), its starting point lies outside');
+  });
+  function inside(w){
+    return groups.some(function(g,gi){
+      return g.test(w)&&!islands.some(function(i){ return i.cuts[gi]&&w[list.indexOf(i)]; });
+    });
+  }
+  var pieces=[];
+  list.forEach(function(s,si){
+    var run=null;
+    function close(){ if(run){ var q=slPart(run.p,run.t0,run.t1); pieces.push(run.flip?slReverse(q):q); } run=null; }
+    s.parts.forEach(function(part){
+      var l=inside(part.w.map(function(w){ return w[0]; })), r=inside(part.w.map(function(w){ return w[1]; }));
+      // The same piece of an earlier contour stands for this one.
+      var twin=l!==r&&list.some(function(o,oi){ return oi<si&&part.w[oi][0]!==part.w[oi][1]; });
+      if(l===r||twin){ close(); return; }
+      if(run&&(run.p!==part.p||run.flip!==r||run.t1!==part.t0)) close();
+      if(!run) run={p:part.p,t0:part.t0,t1:part.t1,flip:r}; else run.t1=part.t1;
+    });
+    close();
+  });
+  if(!pieces.length){ note(pockets[0].c,'err','nothing is left to machine: islands or the intersection remove the whole pocket'); return out; }
+  out.region=slRegion(pieces);
+  return out;
+}
+
+// A full lap of a closed loop from arc length s, in its direction or backwards.
+function slLap(loop,s,backwards){
+  var pieces=s>1e-9&&s<loop.len-1e-9?cpPathPart(loop.pieces,s,loop.len).concat(cpPathPart(loop.pieces,0,s)):loop.pieces;
+  return backwards?cpPathReverse(pieces):pieces;
+}
+function slTake(list,pt,distance){ // removes and returns the nearest item
+  var at=0, best=Infinity;
+  for(var i=0;i<list.length;i++){ var d=distance(list[i],pt); if(d<best){ best=d; at=i; } }
+  return list.splice(at,1)[0];
+}
+
+// The way of the tool center through one area with all its laps, from the inside
+// out: the smaller areas first, then the laps around the islands, then the one
+// along the pocket contour (p. 292). Everything stays at depth. Returns steps
+// {pieces, slow} or, where no way leads on, {jump}; slow = the tool cuts with its
+// full width (Q401).
+function slTrack(region,root,start,backwards){
+  var track=[], cur=start;
+  function lap(area,via,loop,slow){
+    var at=slNearest(loop,cur), way=slRoute(region,via,cur,at,false);
+    if(way===null) track.push({jump:{x:at.x,y:at.y}});
+    else if(way.length) track.push({pieces:way,slow:true});
+    track.push({pieces:slLap(loop,at.s,backwards),slow:slow}); cur=at;
+  }
+  function loopDistance(l,pt){ return slNearest(l,pt).dist; }
+  (function clear(area,via){
+    var rest=area.children.slice(), islands=area.loops.slice(1), leaf=!rest.length;
+    while(rest.length){
+      clear(slTake(rest,cur,function(a,pt){ return slWinding(a.outer.pieces,pt)!==0?0:loopDistance(a.outer,pt); }),via);
+      via=area;
+    }
+    while(islands.length){ lap(area,via,slTake(islands,cur,loopDistance),leaf); leaf=false; via=area; }
+    lap(area,via,area.outer,leaf);
+  })(root,root);
+  return track;
+}
+
+// Rounds the inside corners of the outermost laps to the radius Q8 of the tool
+// center path (p. 281), where the arc fits.
+function slRoundLaps(region,area,r){
+  area.loops=area.loops.map(function(loop){
+    var pieces=loop.pieces.slice(), n=pieces.length, out=[];
+    if(n<2) return loop;
+    for(var i=0;i<n;i++){
+      var j=(i+1)%n, a=pieces[i], b=pieces[j], fit=slTurn(a,b)>1e-3?_rndFit(a,b,r):null, arc=null;
+      if(fit&&!fit.tangential){
+        arc=slPiece({type:'arc',cx:fit.cx,cy:fit.cy,r:r,a0:fit.a0,sweep:fit.sweep},b.srcLine);
+        for(var k=1;k<8;k++) if(arc&&slDistance(cpPoint(arc,k/8),region.pieces,area.d)<area.d-SL_TOL) arc=null;
+      }
+      if(arc){
+        pieces[i]=a.type==='line'?slPiece({type:'line',start:a.start,end:arc.s},a.srcLine):
+          slPiece({type:'arc',cx:a.cx,cy:a.cy,r:a.r,a0:a.a0,sweep:a.sweep-fit.trimBefore},a.srcLine);
+        pieces[j]=b.type==='line'?slPiece({type:'line',start:arc.e,end:b.end},b.srcLine):
+          slPiece({type:'arc',cx:b.cx,cy:b.cy,r:b.r,a0:b.a0+fit.trimAfter,sweep:b.sweep-fit.trimAfter},b.srcLine);
+      }
+      out.push(arc);
+    }
+    var list=[];
+    pieces.forEach(function(p,i){ list.push(p); if(out[i]) list.push(out[i]); });
+    return {pieces:list,closed:loop.closed,len:slLength(list),area:slArea(list)};
+  });
+  area.outer=area.loops[0]; area.bridges=null;
+}
+
+// Fine roughing (Q18, pp. 295-296): of all laps in an area only the parts where the
+// tool reaches material that the coarse tool left. left(q) = how far q lies from
+// what the coarse tool cleared. Adjacent parts form one place; every place is
+// entered from the side where the coarse tool has been, and milled from the inside
+// out. along (Q404 = 0): from place to place along the contour at depth. Steps
+// as in slTrack, the first one is a jump; {jump, ramp}: no way in from the side.
+function slFineTrack(region,root,rf,stepover,left,along,backwards){
+  var parts=[], track=[], cur=null;
+  (function collect(area){
+    area.children.forEach(collect);
+    area.loops.slice(1).concat([area.outer]).forEach(function(loop){
+      contourResidualAreas(loop.pieces,left,rf,0.01,1,1,loop.closed).forEach(function(span){
+        var whole=span[1]-span[0]>=loop.len-1e-9, L=loop.len;
+        var pieces=whole?loop.pieces:span[1]>L+1e-9?cpPathPart(loop.pieces,span[0],L).concat(cpPathPart(loop.pieces,0,span[1]-L)):cpPathPart(loop.pieces,span[0],span[1]);
+        if(backwards&&!whole) pieces=cpPathReverse(pieces);
+        parts.push({pieces:pieces.map(function(p){ return slPiece(p,p.srcLine); }),whole:whole,loop:loop,area:area,place:parts.length});
+      });
+    });
+  })(root);
+  parts.forEach(function(a,i){
+    for(var j=0;j<i;j++){
+      var b=parts[j];
+      if(a.place===b.place) continue;
+      var near=a.pieces.some(function(p){
+        for(var k=0,n=Math.ceil(p.len);k<=n;k++) if(slDistance(cpPoint(p,k/n),b.pieces,stepover+0.1)<stepover+0.05) return true;
+        return false;
+      });
+      if(near){ var from=b.place, to=a.place; parts.forEach(function(p){ if(p.place===from) p.place=to; }); }
+    }
+  });
+  var places=[];
+  parts.forEach(function(p){ (places[p.place]=places[p.place]||[]).push(p); });
+  places=places.filter(function(p){ return p; });
+  function ends(place){
+    var out=[];
+    place.forEach(function(p){ if(!p.whole) out.push(p.pieces[0].s,p.pieces[p.pieces.length-1].e); });
+    return out;
+  }
+  function gap(a,b){ return Math.hypot(a.x-b.x,a.y-b.y); }
+  while(places.length){
+    var place=cur?slTake(places,cur,function(list,pt){
+      return Math.min.apply(null,list.map(function(p){ return slDistance(pt,p.pieces); }));
+    }):places.shift();
+    var first=place[0], begin=first.whole?slNearest(first.loop,cur||ends(place)[0]||first.pieces[0].s):first.pieces[0].s;
+    var doors=ends(place), door=doors.length?slTake(doors,begin,gap):null;
+    if(!door){ track.push({jump:{x:begin.x,y:begin.y},ramp:first.loop}); cur=begin; }
+    else {
+      var way=cur&&along?slRoute(region,root,cur,door,true):null;
+      if(way) track.push({pieces:way,slow:false}); else track.push({jump:{x:door.x,y:door.y}});
+      cur=door;
+    }
+    place.forEach(function(p){
+      var at=p.whole?slNearest(p.loop,cur):p.pieces[0].s, link=slRoute(region,root,cur,at,false);
+      if(link===null) track.push({jump:{x:at.x,y:at.y}}); else if(link.length) track.push({pieces:link,slow:true});
+      track.push({pieces:p.whole?slLap(p.loop,at.s,backwards):p.pieces,slow:false});
+      cur=p.whole?at:p.pieces[p.pieces.length-1].e;
+    });
+  }
+  return track;
+}
+
+// Floor of each infeed: steps of `step` (0 = one) from the surface to the bottom.
+function slDepths(surface,bottom,step,line){
+  var list=[], total=surface-bottom;
+  if(!(total>1e-6)) return [bottom]; // p. 287: DEPTH = 0, the cycle runs at this depth
+  if(!(step>0)||step>total) step=total;
+  for(var done=0;done<total-1e-6;){
+    done=Math.min(total,done+step); list.push(surface-done);
+    if(list.length>PROGRAM_SEGMENT_LIMIT) throw programBudgetError(line);
+  }
+  return list;
+}
+
+// Cycles 21 PILOT DRILLING (pp. 290-291) and 22 ROUGH-OUT (pp. 292-296) in the area
+// `region` with the data of Cycle 20. ctx: start (tool position), effR (R + DR),
+// tool, spindleDir, mirrored, toolCallFeed, getTool, line. The moves are in
+// programmed coordinates; the result is that of contourTrainPlan.
+function slPocketPlan(cy,data,region,ctx){
+  var res={moves:[],warnings:[],error:null,errorLine:null,end:null}, EPS=1e-6;
+  function mm(v){ return String(Math.round(v*1000)/1000)+' mm'; }
+  function fail(msg){ res.error=msg; return res; }
+  function rate(v){ return v==='FAUTO'?ctx.toolCallFeed:v; }
+  var move=planMoves(res,ctx), cur=function(){ return res.end; };
+  var surface=data.Q5, clearance=surface+data.Q6, high=data.Q7, bottom=surface+data.Q1+data.Q4;
+  if(data.Q1<0&&!(bottom<surface-EPS)) return fail('the allowance for floor Q4 must be smaller than the milling depth Q1');
+  if(high<clearance-EPS) res.warnings.push('the clearance height Q7 lies below the set-up clearance Q6 above the surface');
+  var levels=slDepths(surface,bottom,Math.abs(cy.Q10),ctx.line);
+  function fit(radius,tool){
+    if(!(radius>0)) return 'the radius of '+tool+' plus the allowance for side Q3 is '+mm(radius)+', it must be greater than 0';
+    return 'tool radius too large: '+tool+' (radius plus Q3 = '+mm(radius)+') does not fit into the pocket';
+  }
+  // To another place only at the clearance height, then down to Q6 above the last infeed.
+  function above(x,y,k){
+    if(cur().z<high-EPS) move.emit(cur().x,cur().y,high,9999,true,true);
+    move.emit(x,y,cur().z,9999,true,false);
+    var z=Math.min(cur().z,(k?levels[k-1]:surface)+data.Q6);
+    if(cur().z>z+EPS) move.emit(x,y,z,9999,true,true);
+  }
+
+  if(cy.type===21){
+    var rough=cy.Q13?ctx.getTool(cy.Q13):null, r=cy.Q13?0:ctx.effR;
+    if(cy.Q13&&!rough) return fail('the rough-out tool Q13 = '+cy.Q13+' is not in the tool table');
+    if(rough) r=(rough.R||0)+(rough.DR||0); // p. 290: DR of the TOOL CALL is not used
+    var name=cy.Q13?'the rough-out tool T'+cy.Q13:'the current tool';
+    var places=r+data.Q3>0?slAreas(slOffset(region,r+data.Q3),r+data.Q3):[];
+    if(!places.length) return fail(fit(r+data.Q3,name));
+    var depth=surface-bottom, stop=depth>30?Math.min(7,depth/50):0.6;
+    places=places.map(function(a){ return slDeepest(region,a); });
+    while(places.length){
+      var hole=slTake(places,cur(),function(p,pt){ return Math.hypot(p.x-pt.x,p.y-pt.y); });
+      above(hole.x,hole.y,0);
+      levels.forEach(function(z,k){
+        if(k) move.emit(hole.x,hole.y,Math.min(clearance,levels[k-1]+stop),9999,true,true);
+        move.emit(hole.x,hole.y,z,rate(cy.Q11),false,false);
+        if(k<levels.length-1) move.emit(hole.x,hole.y,clearance,9999,true,true);
+      });
+      move.emit(hole.x,hole.y,high,9999,true,true);
+    }
+    return res;
+  }
+
+  var R=ctx.effR, first=R+data.Q3, stepover=data.Q2*R, reached={};
+  var areas=first>0&&R>0?slLevels(region,first,stepover,R,ctx.line,reached):[];
+  if(!areas.length) return fail(fit(first,'the tool'));
+  for(var i=0;i<region.pieces.length;i++) if(!reached[i]&&region.pieces[i].len>0.01){
+    res.warnings.push({line:region.pieces[i].srcLine,msg:'the tool (radius plus Q3 = '+mm(first)+') is too large for a part of the contour, material remains there; rework it with a smaller tool (Q18)'});
+    break;
+  }
+  var q18=cy.Q18||0, coarse=null, rc=0;
+  if(q18>0){
+    var coarseTool=ctx.getTool(q18);
+    if(!coarseTool) return fail('the coarse roughing tool Q18 = '+q18+' is not in the tool table');
+    rc=coarseTool.R||0; // p. 293: its wear DR is not taken into account
+    if(!(rc>R+EPS)){ res.warnings.push('the coarse roughing tool T'+q18+' is not larger than the current tool, nothing is machined'); return res; }
+    coarse=slAreas(slOffset(region,rc+data.Q3),rc+data.Q3);
+  }
+  // Plunging (p. 294): vertically with Q19 = 0 or ANGLE 90, else on a helix with
+  // ANGLE and, without room for it, to and fro along a lap.
+  var swing=rate(cy.Q19), ramp=swing>0, angle=ctx.tool?Number(ctx.tool.ANGLE)||0:0, plungeF=rate(cy.Q11);
+  if(ramp&&!(angle>0)) return fail('Q19 needs a plunging angle ANGLE in the tool table (p. 294); enter it or set Q19 = 0 for vertical plunging');
+  if(ramp&&angle>=90){ ramp=false; plungeF=swing; }
+  var slope=Math.tan(angle*Math.PI/180), millF=rate(cy.Q12), slowF=millF*(cy.Q401!==undefined?cy.Q401:100)/100;
+  var backF=cy.Q208===undefined?9999:rate(cy.Q208)||millF, backRapid=cy.Q208===undefined||!(backF<CYCLE_RAPID_FEED);
+  var spin=(ctx.spindleDir===-1?-1:1)*(ctx.mirrored?-1:1), backwards=(data.Q9===-1)!==(spin===-1);
+
+  // Length of the way to and fro on a lap (p. 294).
+  function swingLength(loop){ return Math.min(ctx.tool.LCUTS/slope,loop.len/2); }
+  var jobs=[], cramped=false, cleared=[];
+  if(coarse) coarse.forEach(function(c){ c.loops.forEach(function(l){ cleared=cleared.concat(l.pieces); }); });
+  // How far a point lies from what the coarse tool milled, negative inside.
+  function left(q,limit){
+    return slDistance(q,region.pieces,rc+data.Q3)>=rc+data.Q3-SL_TOL?-rc:slDistance(q,cleared,rc+limit+1)-rc;
+  }
+  areas.forEach(function(area){
+    var deep=slDeepest(region,area); // before Q8 changes the lap: Cycle 21 drills there
+    if(data.Q8>0) slRoundLaps(region,area,data.Q8);
+    if(coarse&&coarse.some(function(c){ return slWithin(area.outer,c.outer); })){
+      var track=slFineTrack(region,area,R,stepover,left,cy.Q404!==1&&2*R>=rc-EPS,backwards);
+      if(track.length) jobs.push(track);
+      return;
+    }
+    var begin={jump:{x:deep.x,y:deep.y}};
+    if(ramp&&deep.d-area.d>=R-0.01) begin={jump:{x:deep.x+R,y:deep.y},helix:deep};
+    else if(ramp){
+      // The first lap that is long enough, from the inside out.
+      var chain=[area.outer], lap=null;
+      for(var a=area;a.children.length;chain.push(a.outer))
+        a=a.children.filter(function(c){ return slWinding(c.outer.pieces,deep)!==0; })[0]||a.children[0];
+      while(chain.length&&(!lap||swingLength(lap)<ctx.tool.LCUTS/slope)){ var next=chain.pop(); if(!lap||next.len>lap.len) lap=next; }
+      var at=slNearest(lap,deep);
+      begin={jump:{x:at.x,y:at.y},ramp:lap};
+    }
+    jobs.push([begin].concat(slTrack(region,area,begin.jump,backwards)));
+  });
+  if(!jobs.length){ res.warnings.push('the coarse roughing tool T'+q18+' left no material, nothing is machined'); return res; }
+
+  var milled=[];
+  jobs.forEach(function(track){
+    track.forEach(function(step){
+      if(ramp&&step.ramp&&swingLength(step.ramp)<0.05) cramped=true;
+      if(step.pieces) milled=milled.concat(step.pieces);
+      else milled.push(ramp&&step.helix?{type:'arc',cx:step.helix.x,cy:step.helix.y,r:R,a0:0,sweep:2*Math.PI}:slLine(step.jump,step.jump));
+    });
+  });
+  if(cramped) return fail('not enough room for a helical or reciprocating plunge (Q19); set Q19 = 0 and drill first with Cycle 21');
+  var spot=data.Q2>1?slMissed(region,areas,first,stepover,R,milled,coarse&&left):null;
+  if(spot) res.warnings.push('the path overlap factor Q2 = '+data.Q2+' leaves material in an acute inside corner near X'+mm(spot.x).replace(' mm','')+' Y'+mm(spot.y).replace(' mm','')+'; use a smaller factor (p. 294)');
+  function plunge(step,z){
+    var from=cur().z, drop=from-z, way=backwards?-1:1, k;
+    if(!ramp||!(drop>EPS)||!(step.helix||step.ramp)){ move.emit(cur().x,cur().y,z,plungeF,false,false); return; }
+    if(step.helix){
+      var turns=Math.max(1,Math.ceil(drop/(2*Math.PI*R*slope)-1e-9));
+      move.follow([{type:'arc',cx:step.helix.x,cy:step.helix.y,r:R,a0:0,sweep:way*2*Math.PI*turns}],z,swing);
+      move.follow([{type:'arc',cx:step.helix.x,cy:step.helix.y,r:R,a0:0,sweep:way*2*Math.PI}],z,swing);
+      return;
+    }
+    // Whole strokes there and back, so that every infeed ends where it began.
+    var strokes=2*Math.ceil(drop/(2*swingLength(step.ramp)*slope)-1e-9);
+    var there=cpPathPart(slLap(step.ramp,slNearest(step.ramp,cur()).s,backwards),0,drop/(strokes*slope)), back=cpPathReverse(there);
+    if(strokes>PROGRAM_SEGMENT_LIMIT) throw programBudgetError(ctx.line);
+    for(k=1;k<=strokes;k++) move.follow(k%2?there:back,from-drop*k/strokes,swing);
+  }
+  jobs.forEach(function(track){
+    levels.forEach(function(z,k){
+      var start=(k?levels[k-1]:surface)+data.Q6;
+      function lift(){ move.emit(cur().x,cur().y,Math.max(cur().z,Math.min(high,clearance)),backF,backRapid,true); }
+      track.forEach(function(step,i){
+        if(!step.jump){ move.follow(step.pieces,z,step.slow?slowF:millF); return; }
+        if(i){ // to the next place at the set-up clearance (Q404 = 1)
+          lift();
+          move.emit(step.jump.x,step.jump.y,cur().z,9999,true,false);
+          move.emit(cur().x,cur().y,Math.min(cur().z,start),9999,true,true);
+        } else above(step.jump.x,step.jump.y,k);
+        plunge(step,z);
+      });
+      lift();
+      move.emit(cur().x,cur().y,high,9999,true,true);
+    });
+  });
+  return res;
+}
+
+// A place that a path overlap factor above 1 leaves uncut: in a corner the disk of the
+// tool on one lap does not reach the next lap. milled: the way of the tool center;
+// left (or null): the distance from what a coarse tool cleared.
+function slMissed(region,areas,first,stepover,R,milled,left){
+  var deepest=0, spot=null;
+  (function collect(list){ list.forEach(function(a){ deepest=Math.max(deepest,a.d); collect(a.children); }); })(areas);
+  for(var d=first+R+0.05;d<=deepest+R&&!spot;d+=stepover) // just beyond the reach of each lap
+    slOffset(region,d).forEach(function(l){
+      l.pieces.forEach(function(p){
+        if(!spot&&slDistance(p.e,milled,R+0.02)>=R+0.02&&(!left||left(p.e,0.02)>=0.02)) spot=p.e;
+      });
+    });
+  return spot;
+}
+
+// One call of Cycle 21 or 22 for the validator and the simulation, as contourTrainRun:
+// the same messages at the same rows. data: Cycle 20 or null; ctx as for
+// slPocketPlan and transform, the active coordinate transformation.
+function slPocketRun(lines,cy,data,contourDef,qVars,ctx){
+  var out={problems:[],plan:null}, name='CYCL '+cy.type+': ', failed=false;
+  function add(line,sev,msg){ out.problems.push({line:line,sev:sev,msg:msg}); }
+  if(!contourDef||!contourDef.labels.length){
+    add(ctx.line,'err',name+'no contour \u2014 program CYCL DEF 14 with the labels of the contour subprograms before the cycle call');
+    return out;
+  }
+  if(!data){ add(ctx.line,'err',name+'no contour data \u2014 program CYCL DEF 20 CONTOUR DATA before the cycle call (p. 287)'); return out; }
+  var labelLine=contourDef.labelLine!==undefined?contourDef.labelLine:contourDef.line;
+  var base=ctx.transform||NO_TRANSFORM, current=base, contours=[];
+  contourDef.labels.forEach(function(label){
+    // A transformation in a subprogram stays for the following ones (p. 280).
+    var c=slContourFromLabels(lines,label,qVars,current);
+    if(c.missing){ add(labelLine,'err','Label number not allocated \u2014 LBL '+label+' missing'); failed=true; return; }
+    out.problems=out.problems.concat(c.problems);
+    current=c.transform;
+    if(!c.ok){ failed=true; return; }
+    if(c.side!=='RL'&&c.side!=='RR'){
+      add(c.sideLine,'err','Contour LBL '+label+': the first block needs RL or RR, which tells a pocket from an island (p. 280)'); failed=true; return;
+    }
+    if(Math.abs(c.area)<1e-3){ add(c.line,'err','Contour LBL '+label+': the contour encloses no area'); failed=true; return; }
+    c.pocket=(c.side==='RL')===(c.area>0);
+    if(!sameTransform(base,current)){
+      // From the system of the subprogram to that of the cycle call.
+      var shift=untransformVector(base,{x:current.t.x-base.t.x,y:current.t.y-base.t.y}), b=base.m, m=current.m;
+      var tf={m:[b[0]*m[0]+b[2]*m[2],b[0]*m[1]+b[2]*m[3],b[1]*m[0]+b[3]*m[2],b[1]*m[1]+b[3]*m[3]],
+        t:{x:shift.x,y:shift.y,z:0},mirrored:base.mirrored!==current.mirrored};
+      c.elements=c.elements.map(function(e){ return placeGeom(tf,e); });
+      c.start=transformPoint(tf,c.start);
+    }
+    contours.push(c);
+  });
+  if(failed) return out;
+  var area=slCombine(contours);
+  out.problems=out.problems.concat(area.problems);
+  if(!area.region) return out;
+  var plan=slPocketPlan(cy,data,area.region,ctx);
+  plan.warnings.forEach(function(w){ if(w.msg) add(w.line,'warn',name+w.msg); else add(ctx.line,'warn',name+w); });
+  if(plan.error){ add(ctx.line,'err',name+plan.error+' \u2014 no cutting path generated'); return out; }
   out.plan=plan;
   return out;
 }

@@ -30,6 +30,12 @@ in `NOTES.md`; this file is the short, human-readable history.
   tangential or right-angle approach. With a larger tool in Q18 the cycle mills
   only the corners that this tool could not reach. All three are in the cycle
   list with help in English and German.
+- New contour pocket: Cycle 22 roughs a pocket of any shape around its islands,
+  from the inside out. You describe pockets and islands in up to 12 subprograms;
+  they may overlap (sum, difference or intersection). Cycle 20 holds the depth,
+  overlap and allowances, Cycle 21 drills where the mill plunges. With a larger
+  tool in Q18, Cycle 22 mills only what this tool left. All three are in the
+  cycle list with help in English and German.
 - New tapping cycles: tapping with a floating tap holder (206) and rigid
   tapping (207). Like the control, 206 takes the thread hand from M3/M4 and the
   pitch from Q206 / S; the simulator warns when the spindle is off or the pitch

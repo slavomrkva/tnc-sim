@@ -30,6 +30,9 @@
     8:   'Spiegelung',
     10:  'Drehung',
     14:  'Kontur',
+    20:  'Kontur-Daten',
+    21:  'Vorbohren',
+    22:  'Räumen',
     270: 'Konturzug-Daten',
     25:  'Konturzug',
     247: 'Bezugspunkt setzen'
@@ -132,7 +135,13 @@
     'Coarse roughing tool':  'Vorräum-Werkzeug',
     'Residual material':     'Restmaterial',
     'Connection distance':   'Verbindungsabstand',
-    'Path extension':        'Bahnverlängerung'
+    'Path extension':        'Bahnverlängerung',
+    'Rounding radius':       'Rundungsradius',
+    'Direction of rotation': 'Drehsinn',
+    'Rough-out tool':        'Ausräum-Werkzeug',
+    'Feed rate — reciprocation': 'Vorschub Pendeln',
+    'Feed rate factor':      'Vorschubfaktor',
+    'Fine roughing strategy': 'Nachräum-Strategie'
   };
 
   CYCLES.forEach(function (cyc) {

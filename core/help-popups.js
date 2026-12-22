@@ -36,7 +36,7 @@ function openHelp(){
     {label:'Editor',keys:['editor','line-nums','export','share','bug-report']},
     {label:'Motion commands',keys:['L','C','CC','CR','CT','RND','CHF','LP','CP','P','I']},
     {label:'Approach and departure',keys:['APPR/DEP','APPR LT','APPR LN','APPR CT','APPR LCT','DEP LT','DEP LN','DEP CT','DEP LCT']},
-    {label:'Program structure',keys:['BLK FORM','TOOL CALL','TOOL DEF','CYCL DEF','CYCL CALL','CYCL DEF 7','CYCL DEF 8','CYCL DEF 10','CYCL DEF 14','CYCL DEF 270','CYCL DEF 25','CYCL DEF 247','CYCL DEF 203','CYCL DEF 205','CYCL DEF 240','CYCL DEF 206','CYCL DEF 207','CYCL DEF 251','CYCL DEF 252','CYCL DEF 253','CYCL DEF 256','CYCL DEF 257','CYCL DEF 233','CYCL DEF 232','CYCL DEF 220','CYCL DEF 221','LBL','CALL LBL','FN 9','M','M0','M3','M4','M5','M7','M8','M9','M30']},
+    {label:'Program structure',keys:['BLK FORM','TOOL CALL','TOOL DEF','CYCL DEF','CYCL CALL','CYCL DEF 7','CYCL DEF 8','CYCL DEF 10','CYCL DEF 14','CYCL DEF 20','CYCL DEF 21','CYCL DEF 22','CYCL DEF 270','CYCL DEF 25','CYCL DEF 247','CYCL DEF 203','CYCL DEF 205','CYCL DEF 240','CYCL DEF 206','CYCL DEF 207','CYCL DEF 251','CYCL DEF 252','CYCL DEF 253','CYCL DEF 256','CYCL DEF 257','CYCL DEF 233','CYCL DEF 232','CYCL DEF 220','CYCL DEF 221','LBL','CALL LBL','FN 9','M','M0','M3','M4','M5','M7','M8','M9','M30']},
     {label:'Q parameters',keys:['Q','Q200','Q201','Q202','Q203','Q204','Q206','Q208','Q239','Q256','Q257']},
   ];
   groups.forEach(function(g){
