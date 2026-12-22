@@ -395,6 +395,46 @@ var CYCLES = [
     params: [],
     subBlocks: ['ROT+0']
   },
+  // Contour train: 14 names the label of the contour subprogram, 270 sets the
+  // approach, 25 mills along the contour (cycles manual pp. 283, 304-310).
+  {
+    num: 14,
+    name: 'Contour',
+    desc: 'Lists the labels of the contour subprograms, e.g. CONTOUR LABEL1 /2 /3. Acts at once, without CYCL CALL.',
+    params: [],
+    subBlocks: ['CONTOUR LABEL1']
+  },
+  {
+    num: 270,
+    name: 'Contour Train Data',
+    desc: 'Approach, departure and radius compensation for Cycle 25. Acts at once; define it before Cycle 25.',
+    params: [
+      {q:'Q390', def:'+1',     name:'Type of approach',       unit:'',         desc:'1 = tangential arc, 2 = tangential line, 3 = right angle, 0 and 4 = no approach or departure'},
+      {q:'Q391', def:'+1',     name:'Radius compensation',    unit:'',         desc:'0 = R0, 1 = RL, 2 = RR; the contour subprogram then has no RL or RR'},
+      {q:'Q392', def:'+5',     name:'Approach radius',        unit:'mm',       desc:'Radius of the approach and departure arc (Q390=1)'},
+      {q:'Q393', def:'+90',    name:'Center angle',           unit:'deg',      desc:'Angular length of the approach arc (Q390=1)'},
+      {q:'Q394', def:'+0',     name:'Distance from aux. point', unit:'mm',     desc:'Length of the approach line (Q390=2 or 3)'},
+    ]
+  },
+  {
+    num: 25,
+    name: 'Contour Train',
+    desc: 'Mills along the open or closed contour of the first label of Cycle 14.',
+    params: [
+      {q:'Q1',   def:'-20',    name:'Milling depth',          unit:'mm',       desc:'Incremental depth from the surface Q5, negative'},
+      {q:'Q3',   def:'+0',     name:'Allowance for side',     unit:'mm',       desc:'Finishing allowance in the working plane'},
+      {q:'Q5',   def:'+0',     name:'Surface coordinate',     unit:'mm',       desc:'Absolute Z coordinate of workpiece surface'},
+      {q:'Q7',   def:'+50',    name:'Clearance height',       unit:'mm',       desc:'Absolute Z height for positioning and for the final retract'},
+      {q:'Q10',  def:'-5',     name:'Plunging depth',         unit:'mm',       desc:'Infeed per pass; its sign has no effect'},
+      {q:'Q11',  def:'+150',   name:'Feed rate — plunge',     unit:'mm/min',   desc:'Feed rate in the tool axis'},
+      {q:'Q12',  def:'+500',   name:'Feed rate — milling',    unit:'mm/min',   desc:'Feed rate in the working plane'},
+      {q:'Q15',  def:'+1',     name:'Climb or up-cut',        unit:'',         desc:'+1 = climb, -1 = up-cut, 0 = back and forth in alternating infeeds'},
+      {q:'Q18',  def:'+0',     name:'Coarse roughing tool',   unit:'',         desc:'Number of the tool that roughed the contour before; only the material it left is milled. 0 = whole contour'},
+      {q:'Q446', def:'+0.01',  name:'Residual material',      unit:'mm',       desc:'Residual material up to this thickness is left (Q18)'},
+      {q:'Q447', def:'+10',    name:'Connection distance',    unit:'mm',       desc:'Areas closer than this are milled without lifting off (Q18)'},
+      {q:'Q448', def:'+2',     name:'Path extension',         unit:'mm',       desc:'Extension of the path at both ends of an area (Q18)'},
+    ]
+  },
   {
     num: 247,
     name: 'Presetting',

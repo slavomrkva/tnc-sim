@@ -29,6 +29,9 @@
     7:   'Nullpunkt',
     8:   'Spiegelung',
     10:  'Drehung',
+    14:  'Kontur',
+    270: 'Konturzug-Daten',
+    25:  'Konturzug',
     247: 'Bezugspunkt setzen'
   };
 
@@ -117,7 +120,19 @@
     '1st limit':             '1. Begrenzung',
     '2nd limit':             '2. Begrenzung',
     '3rd limit':             '3. Begrenzung',
-    'Surface position':      'Flächenlage'
+    'Surface position':      'Flächenlage',
+    'Type of approach':      'Anfahrart',
+    'Radius compensation':   'Radiuskorrektur',
+    'Approach radius':       'Anfahrradius',
+    'Center angle':          'Mittelpunktswinkel',
+    'Distance from aux. point': 'Abstand Hilfspunkt',
+    'Milling depth':         'Frästiefe',
+    'Clearance height':      'Sichere Höhe',
+    'Climb or up-cut':       'Gleichlauf oder Gegenlauf',
+    'Coarse roughing tool':  'Vorräum-Werkzeug',
+    'Residual material':     'Restmaterial',
+    'Connection distance':   'Verbindungsabstand',
+    'Path extension':        'Bahnverlängerung'
   };
 
   CYCLES.forEach(function (cyc) {

@@ -1407,7 +1407,19 @@ History through v0.845 is preserved in
   (Q207, Q385, Q253) and Q253 FMAX. Programs without them give the same
   segments and diagnostics as before (3010 random programs); 30 of 30 injected
   faults are caught by the new test.
-- Fourteen new regression files; all 74 Node test files pass. Programs without
+- Contour train, Cycles 14, 270 and 25 (M13): `slContourFromLabels()` reads a
+  contour subprogram (L, LP, C, CC, CR, CT, CP, RND, CHF, Q assignments) as
+  exact elements; the program run skips these rows. `contourToolPath()` offsets
+  them with the RL/RR helpers, also at the starting point of a closed contour,
+  and drops the parts where the tool would damage the contour. `contourTrainPlan()`
+  mills it in infeeds of Q10 with the approach of Cycle 270; Q15 sets climb,
+  up-cut (also with M4 and mirroring) or reciprocation. With Q18 only the material
+  that the coarse tool left is milled (Q446 to Q448). The corner join of
+  `_offsetRunAnalytic()` moved to `_rcJoin()` without a change in behavior: 3375
+  programs of the test files and demos give the same segments and diagnostics
+  as before. About 24000 random contours had no damaged contour, gap or missing
+  part; 28 of 28 injected faults are caught by the new test.
+- Fifteen new regression files; all 75 Node test files pass. Programs without
   the new functions give the same segments and diagnostics as before in one-off
   comparisons (3144 before/after transformations, 709 before/after pockets).
 - Not checked: a real phone (only a 375 px window in desktop Chromium), a real

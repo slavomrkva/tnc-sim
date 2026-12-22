@@ -104,12 +104,13 @@ retain their original terms. This does not change the Android repository.
     `VX.top` is an upper bound of the solid layers per column: anything that
     refills stock must set `VX.top=null`.
 13. **Cycle calls:** `CYCL CALL POS` positions with R0 and its feed acts only
-   on that move; its Z is added to Q203 (Q227 and Q386 in 232/233) for that one call. M89, M99 and
+   on that move; its Z is added to Q203 (Q227 and Q386 in 232/233, Q5 and Q7 in 25) for that one call. M89, M99 and
    `CYCL CALL` under RL/RR are validator errors.
    **Cycle feeds and visibility:** cycle `FAUTO` uses the active `TOOL CALL`
    feed. The official `AUTO` spelling is equivalent only for the feeds that
    `cycleAutoFeedParameter` lists per cycle (Q206 in 200, 201, 206 and 208; Q206,
    Q207 and Q385 in 251 to 253, 256 and 257; Q207, Q385 and Q253 in 232 and 233;
+   Q11 and Q12 in 25;
    the feeds of 203, 205 and 240); reject it on
    non-feed Q parameters. FMAX is a cycle value only where
    `cycleRapidParameter` allows it (Q208, Q253, Q373 of the drilling cycles,
@@ -335,6 +336,16 @@ retain their original terms. This does not change the Android repository.
     POS` and the positioning code read it through `cycleSurfaceKey()`; a
     `CYCL CALL POS` Z shifts Q227 and Q386 together. Q227 = Q386 is a warning
     (the control does not run it), Q386 above Q227 an error.
+    **Contour cycles:** Cycles 14 and 270 are DEF-active data and never replace
+    the active machining cycle. The labels of Cycle 14 are a contour
+    description: `slContourFromLabels()` reads them with the Q values of the
+    call, and parser and validator skip their rows (`slContourBodyLines()`);
+    reaching one before M2/M30 is an error. `contourToolPath()` offsets the
+    exact elements with the RL/RR helpers (`_rcJoin()` is shared with
+    `_offsetRunAnalytic()`) and then drops every part closer to the contour
+    than the tool radius. A tool that is too large therefore leaves material and
+    gives a warning; unlike RL/RR in the main program this is no error (p. 306).
+    `contourTrainRun()` gives parser and validator the same plan and messages.
 
 27. **Share links are untrusted and stay in the fragment:** `web/share-link.js`
     keeps the program in `#p=...` only (never a query or a request) and sends

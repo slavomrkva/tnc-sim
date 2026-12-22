@@ -25,6 +25,11 @@ in `NOTES.md`; this file is the short, human-readable history.
   infeeds, in a meander, line by line or (233) on a spiral. 233 can also stop
   at up to three walls and finish them. Both are in the cycle list with help
   in English and German.
+- New contour train: Cycle 25 mills along an open or closed contour that you
+  describe in a subprogram (Cycle 14 names its label). Cycle 270 sets a
+  tangential or right-angle approach. With a larger tool in Q18 the cycle mills
+  only the corners that this tool could not reach. All three are in the cycle
+  list with help in English and German.
 - New tapping cycles: tapping with a floating tap holder (206) and rigid
   tapping (207). Like the control, 206 takes the thread hand from M3/M4 and the
   pitch from Q206 / S; the simulator warns when the spindle is off or the pitch
