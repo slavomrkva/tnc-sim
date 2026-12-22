@@ -390,6 +390,7 @@ var HELP_MAP = {
   'bug-report':{title:'Bug report', desc:'Opens the bug report dialog. Describe what went wrong; your program is included automatically.', ex:''},
   'editor':   {title:'NC Program editor', desc:'Write your Heidenhain Klartext NC program here. Click any line to activate the inline field editor. Use the keypad buttons above to insert commands. Lines starting with ; are comments.', ex:'; This is a comment'},
   'export':   {title:'Export', desc:'Downloads the current NC program as a .H file (Heidenhain format). Keep it as a backup, or check it carefully before you load it into a real TNC control.', ex:''},
+  'share':    {title:'Share', desc:'Copies a link that contains the program, its name and the tools it calls. The program is inside the link after #, so it is not uploaded anywhere. Whoever opens the link is asked first; their own program stays available with Undo, and tools that differ from theirs can be kept. Some mail and chat programs cut links longer than about 8000 characters; for a long program use Export.', ex:''},
   'speed':    {title:'Simulation speed', desc:'Controls how fast the simulation plays. − slows down, + speeds up. Range from 0.25× (slow, for watching single moves) to 500× (fast preview). Speed does not affect accuracy.', ex:''},
   'line-nums':{title:'Line numbers', desc:'Shows the block number of each NC line. Orange = currently executing block. Red = error, yellow = warning. Hover to reveal the delete (✕) button for that line. Click a line number to jump to it.', ex:''},
 
@@ -508,6 +509,7 @@ var HELP_MAP_DE = {
   'bug-report':{title:'Fehlerbericht', desc:'Öffnet den Fehlerbericht-Dialog. Beschreibe, was schiefging; dein Programm wird automatisch mitgeschickt.'},
   'editor':   {title:'NC-Programm-Editor', desc:'Schreibe hier dein Heidenhain-Klartext-NC-Programm. Klicke eine Zeile für den Inline-Feldeditor. Nutze die Tastenfeld-Schaltflächen oben zum Einfügen von Befehlen. Zeilen, die mit ; beginnen, sind Kommentare.'},
   'export':   {title:'Export', desc:'Lädt das aktuelle NC-Programm als .H-Datei (Heidenhain-Format) herunter. Behalte sie als Sicherung oder prüfe sie sorgfältig, bevor du sie in eine echte TNC-Steuerung lädst.'},
+  'share':    {title:'Teilen', desc:'Kopiert einen Link mit dem Programm, seinem Namen und den aufgerufenen Werkzeugen. Das Programm steckt nach # im Link selbst und wird nirgends hochgeladen. Wer den Link öffnet, wird zuerst gefragt; sein eigenes Programm bleibt mit Rückgängig erreichbar, und abweichende Werkzeuge kann er behalten. Manche Mail- und Chatprogramme kürzen Links über etwa 8000 Zeichen; ein langes Programm besser mit Export senden.'},
   'speed':    {title:'Simulationsgeschwindigkeit', desc:'Steuert das Abspieltempo der Simulation. − verlangsamt, + beschleunigt. Bereich 0,25× (langsam, um einzelne Bewegungen zu beobachten) bis 500× (schnelle Vorschau). Das Tempo beeinflusst die Genauigkeit nicht.'},
   'line-nums':{title:'Satznummern', desc:'Zeigt die Satznummer jeder NC-Zeile. Orange = gerade laufender Satz. Rot = Fehler, Gelb = Warnung. Zeige mit der Maus darauf, um die Löschen-Schaltfläche (✕) der Zeile einzublenden. Klick auf eine Satznummer springt dorthin.'},
 
@@ -2318,6 +2320,9 @@ updateLineNums();
 runValidation();
 buildKeypad();
 renderIdlePanel();
+// A share link (#p=...) is offered only after the autosaved draft is back,
+// so the user's own program stays the Undo step behind the shared one.
+if(typeof initShareLink === 'function') initShareLink();
 
 // Keep the tool readout below the canvas buttons when they wrap (narrow screens).
 (function(){

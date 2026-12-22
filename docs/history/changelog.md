@@ -1367,7 +1367,20 @@ History through v0.845 is preserved in
   `threadHand`, so the M1 check for tapping solid stock covers them. 1500
   random programs without them give the same segments and diagnostics as
   before.
-- Eleven new regression files; all 71 Node test files pass. Programs without
+- Share link (M10, web only): `web/share-link.js` puts `{v:1, name, code,
+  tools}` into the fragment `#p=1z...` (format digit, deflate-raw through
+  `CompressionStream` or `u` for plain, base64url), so no program reaches the
+  server. `tools` are the called tools plus their RT replacements. Opening is
+  checked before anything is shown: at most 200000 characters encoded and 1 MB
+  unpacked (decompression stops at the limit), JSON shape, types and version,
+  every tool through `normalizeImportedTool`/`toolEntryErrors`; text only via
+  `textContent`. Own dialog after the autosave restore, per-tool choice for
+  differing tools, Learn waits (`closeLearn` hook), fragment removed by
+  `history.replaceState` keeping `?lang`. Import and the link share
+  `loadProgramText()` in `core/editor-core.js`. Analytics events
+  `share_link_created`/`share_link_opened` without data. Hidden in Capacitor;
+  in ui-shell it is the Program menu item "Share link…". Precached, cache v138.
+- Twelve new regression files; all 72 Node test files pass. Programs without
   the new functions give the same segments and diagnostics as before in one-off
   comparisons (3144 before/after transformations, 709 before/after pockets).
 - Not checked: a real phone (only a 375 px window in desktop Chromium), a real

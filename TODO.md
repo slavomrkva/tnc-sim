@@ -6,6 +6,16 @@
 
 ## Open work
 
+- **Owner requests 2026-12-21 (not started, nothing designed yet).**
+  - A: Redo the simulation status shown during a run (active M functions,
+    active datum, active lines): make it clearer and tidier.
+  - B: The drag / zoom / pan icons at the bottom right of the 3D view make
+    no sense; rework or replace them.
+  - C: Import compatibility. Find out which problems real programs from a
+    TNC 640 cause on import and make them load. Owner's idea: ignore
+    `CALL PGM` and unsupported cycles with a warning instead of an error,
+    and decide what else can be ignored the same way.
+
 - **C67 / GitHub #50 — Better edge visibility (shipped in v1.015, issue
   closed; phone check pending).** Request: black edges for better contrast.
   Cause: only the uncut blank had a dark grey outline, hidden at the first
@@ -83,7 +93,11 @@
     interactive XY toolpath, cross-section, view cube and Circle Ø, RND with arcs, FN 9–12,
     Cycles 7, 8, 10, 247, 251–253, 220, 221, cut surface colors (C69),
     drilling Cycles 203, 205, 240 (also `qparam-panel`, default tool T9),
-    tapping Cycles 206, 207 (`parser-engine`, `data-tables`, `tool-table` help text).
+    tapping Cycles 206, 207 (`parser-engine`, `data-tables`, `tool-table` help text),
+    `loadProgramText()` shared by Import and the share link (`editor-core`).
+    The share link itself (`web/share-link.js`, M10) is web-only and hidden in
+    Capacitor, where `localhost` links would be useless; the app has no
+    opening of links (deep links for `https://tncsim.org/#p=...`) yet.
     Touches every shared module of the editor, parser and both views;
     `REFINE_WORKER_CODE` changed too, and `index.html`, `web/styles.css` and `web/i18n.js` hold the new controls.
   - Port block by block: `editor-core`, `field-editing`, `parser-engine`,

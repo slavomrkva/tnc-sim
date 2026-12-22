@@ -32,6 +32,9 @@ for (const m of html.matchAll(/data-i18n(?:-html|-title|-aria|-ph)?="([^"]+)"/g)
 
 // keys referenced via t('key', ...) in web-only JS
 const jsKeys = new Set();
+const shareLink = fs.readFileSync(path.join(root, 'web/share-link.js'), 'utf8');
+// web/share-link.js localizes through its _shareT('key', english) helper
+for (const m of shareLink.matchAll(/_shareT\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m[1]);
 for (const src of [panels, webApp]) for (const m of src.matchAll(/\bt\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m[1]);
 // bug-report.js localizes through the _bugT('key', english) helper
 for (const m of bugReport.matchAll(/_bugT\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m[1]);

@@ -33,7 +33,7 @@ function openHelp(){
     {label:'Simulation controls',keys:['run','step-back','step','stop','reset','speed','path','measure','section']},
     {label:'Views',keys:['view-3d','view-2d','view-tools','view-presets']},
     {label:'Quality',keys:['q-low','q-med','q-high']},
-    {label:'Editor',keys:['editor','line-nums','export','bug-report']},
+    {label:'Editor',keys:['editor','line-nums','export','share','bug-report']},
     {label:'Motion commands',keys:['L','C','CC','CR','CT','RND','CHF','LP','CP','P','I']},
     {label:'Approach and departure',keys:['APPR/DEP','APPR LT','APPR LN','APPR CT','APPR LCT','DEP LT','DEP LN','DEP CT','DEP LCT']},
     {label:'Program structure',keys:['BLK FORM','TOOL CALL','TOOL DEF','CYCL DEF','CYCL CALL','CYCL DEF 7','CYCL DEF 8','CYCL DEF 10','CYCL DEF 247','CYCL DEF 203','CYCL DEF 205','CYCL DEF 240','CYCL DEF 206','CYCL DEF 207','CYCL DEF 251','CYCL DEF 252','CYCL DEF 253','CYCL DEF 220','CYCL DEF 221','LBL','CALL LBL','FN 9','M','M0','M3','M4','M5','M7','M8','M9','M30']},

@@ -57,6 +57,7 @@ const PRECACHE_URLS = [
   '/web/keyboard.js',
   '/web/layout.js',
   '/web/panels.js',
+  '/web/share-link.js',
   '/web/app.js',
   '/web/ui-shell.js',
   '/web/whats-new.js',

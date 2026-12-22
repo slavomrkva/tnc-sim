@@ -838,6 +838,34 @@ function deleteLineN(n,confirmed){
   if(FM.active) exitFieldMode();
 }
 
+// Real Heidenhain .H exports prefix every block with its block number
+// (e.g. "12 TOOL CALL 5 ..."). Our gutter regenerates that numbering itself
+// (computeBlockNumbers) and the validator/3D engine expect commands to start
+// the line, so strip the embedded numbers. Continuation lines of a multi-line
+// block (no leading number in the source either) are left untouched.
+function normalizeLoadedProgramText(text){
+  return String(text)
+    .replace(/^\uFEFF/, '')         // UTF-8/UTF-16 editors may expose a BOM as text
+    .replace(/\r\n?/g, '\n')       // keep one internal line-ending convention
+    .split('\n')
+    .map(function(l){ return l.replace(/^[ \t]*\d+[ \t]+/, ''); })
+    .join('\n');
+}
+
+// One path for every program that comes from outside the editor (file
+// import, share link): undoable, no breakpoints, not a demo, named by the
+// caller (NOTES rule 17), validated only as an edit (rule 16).
+function loadProgramText(text, docName){
+  _undoPush();
+  _breakpoints.clear();
+  codeEl.value = normalizeLoadedProgramText(text);
+  syncEditorSelection(0,0);
+  _currentDemoIdx = -1;
+  _setDocName(docName);
+  dirty = true; updateLineNums(); runValidation();
+  renderIdlePanel();
+}
+
 function importProgram(){
   var inp = document.getElementById('importFileInput');
   if(inp){ inp.value=''; inp.click(); }
@@ -849,25 +877,7 @@ function onImportFile(e){
   var reader = new FileReader();
   reader.onload = function(ev){
     try{
-      _undoPush();
-      _breakpoints.clear();
-      // Real Heidenhain .H exports prefix every block with its block number
-      // (e.g. "12 TOOL CALL 5 ..."). Our gutter regenerates that numbering
-      // itself (computeBlockNumbers) and the validator/3D engine expect
-      // commands to start the line, so strip the embedded numbers on import.
-      // Continuation lines of a multi-line block (no leading number in the
-      // source either) are left untouched.
-      codeEl.value = String(ev.target.result)
-        .replace(/^\uFEFF/, '')         // UTF-8/UTF-16 editors may expose a BOM as text
-        .replace(/\r\n?/g, '\n')       // keep one internal line-ending convention
-        .split('\n')
-        .map(function(l){ return l.replace(/^[ \t]*\d+[ \t]+/, ''); })
-        .join('\n');
-      syncEditorSelection(0,0);
-      _currentDemoIdx = -1;            // imported file is not a demo
-      _setDocName(file.name);          // header shows the imported filename
-      dirty = true; updateLineNums(); runValidation();
-      renderIdlePanel();
+      loadProgramText(ev.target.result, file.name); // header shows the imported filename
     }catch(err){ _toast('Import failed: '+err.message, true); }
     e.target.value = ''; // reset AFTER load so the same file can be picked again
   };

@@ -322,6 +322,17 @@ retain their original terms. This does not change the Android repository.
     width of the TNC tool table, so the plunging helix always has the effective
     tool radius.
 
+27. **Share links are untrusted and stay in the fragment:** `web/share-link.js`
+    keeps the program in `#p=...` only (never a query or a request) and sends
+    only the event names `share_link_created`/`share_link_opened`. A link is
+    size-limited before and while unpacking, checked for shape, type and
+    version, its tools go through `normalizeImportedTool`/`toolEntryErrors`
+    and its text into the page only through `textContent`. It is offered
+    after the autosave restore in its own dialog, never replaces a running
+    Learn lesson, never starts the simulation and loads through
+    `loadProgramText()`, the same path as Import. The fragment is removed
+    once the user decides. Web only; hidden in Capacitor.
+
 Add a numbered rule only for a durable invariant that is not already covered.
 Resolved narratives belong in `BUG_HISTORY.md`; retired architecture detail and
 the technical log belong in `docs/history/`.

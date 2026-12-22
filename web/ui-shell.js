@@ -3,7 +3,7 @@
 // Groups rarely used controls into three menus so the main screen keeps only
 // what is used all the time:
 //   Help     -> hover help, quick reference, M functions, Klartext guide
-//   Program  -> import, export, reset, clear
+//   Program  -> import, export, share link
 //   Settings -> language, theme, 3D quality, editor text size
 // The demo picker stays beside Undo/Redo, and the footer is a single line
 // asking for bug reports and suggestions.
@@ -21,7 +21,7 @@
     'Support this project:':'Projekt unterstützen:',
     'report a bug or suggest an improvement':'Fehler melden oder Verbesserung vorschlagen',
     'report a bug or idea':'Fehler oder Idee melden',
-    'Import…':'Importieren…', 'Export':'Exportieren',
+    'Import…':'Importieren…', 'Export':'Exportieren', 'Share link…':'Link teilen…',
     'Reset to default program':'Auf Standardprogramm zurücksetzen',
     'Clear program':'Programm leeren',
     'Language':'Sprache', 'Theme':'Design', 'Dark':'Dunkel', 'Light':'Hell',
@@ -155,6 +155,9 @@
   function buildProgram(pop){
     item(pop, tr('Import…'), call('importProgram'));
     item(pop, tr('Export'), call('exportProgram'));
+    // The Android app hides #shareBtn (localhost links); the menu follows it.
+    var share = document.getElementById('shareBtn');
+    if(share && !share.hidden && !window.Capacitor) item(pop, tr('Share link…'), call('shareProgram'));
   }
 
   /* ── Settings ───────────────────────────────────────────────────── */

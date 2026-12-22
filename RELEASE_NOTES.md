@@ -43,6 +43,10 @@ in `NOTES.md`; this file is the short, human-readable history.
 - Some blocks that a TNC 640 rejects are now errors here too: `CHF` next to an
   arc, `RND` directly before `CT`, `Z` instead of `LIN_Z` in an arc block, and
   `M99` or `M89` while RL or RR is active.
+- Program → Share link… copies a link that contains the program and the tools
+  it calls. The program is inside the link itself and is not uploaded. Whoever
+  opens it is asked first, can keep their own program (Undo also brings it
+  back) and chooses per tool whether to take the link's values.
 
 ## v1.015 — clearer edges in the 3D view, editor fixes
 - New option Settings → 3D edges: smooth dark lines along the outline, sharp
