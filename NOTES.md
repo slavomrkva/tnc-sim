@@ -104,15 +104,16 @@ retain their original terms. This does not change the Android repository.
     `VX.top` is an upper bound of the solid layers per column: anything that
     refills stock must set `VX.top=null`.
 13. **Cycle calls:** `CYCL CALL POS` positions with R0 and its feed acts only
-   on that move; its Z is added to Q203 for that one call. M89, M99 and
+   on that move; its Z is added to Q203 (Q227 and Q386 in 232/233) for that one call. M89, M99 and
    `CYCL CALL` under RL/RR are validator errors.
    **Cycle feeds and visibility:** cycle `FAUTO` uses the active `TOOL CALL`
    feed. The official `AUTO` spelling is equivalent only for the feeds that
    `cycleAutoFeedParameter` lists per cycle (Q206 in 200, 201, 206 and 208; Q206,
-   Q207 and Q385 in 251 to 253, 256 and 257; the feeds of 203, 205 and 240); reject it on
+   Q207 and Q385 in 251 to 253, 256 and 257; Q207, Q385 and Q253 in 232 and 233;
+   the feeds of 203, 205 and 240); reject it on
    non-feed Q parameters. FMAX is a cycle value only where
    `cycleRapidParameter` allows it (Q208, Q253, Q373 of the drilling cycles,
-   Q206 of the stud cycles 256 and 257),
+   Q206 of the stud cycles 256 and 257, Q253 of the face cycles 232 and 233),
    and a cycle feed of 20000 mm/min or more moves at FMAX. The Q popup offers
    FAUTO and FMAX by the same two functions. Positioning
    `F AUTO` is equivalent to `FAUTO` in every supported positioning family.
@@ -328,6 +329,12 @@ retain their original terms. This does not change the Android repository.
     The tool plunges 2 mm outside the blank and the cycle ends beside the stud
     (`studEndPoint()`, used by `cycleEndPoint()`), not at the start. A missing
     Q215 means roughing only (older programs); Q206 accepts FMAX.
+    The face cycles 232 and 233 have their own generator `facePlan()` (moves
+    in a local u/v system from the start corner, also used by
+    `faceEndPoint()`). Their surface is Q227, not Q203: patterns, `CYCL CALL
+    POS` and the positioning code read it through `cycleSurfaceKey()`; a
+    `CYCL CALL POS` Z shifts Q227 and Q386 together. Q227 = Q386 is a warning
+    (the control does not run it), Q386 above Q227 an error.
 
 27. **Share links are untrusted and stay in the fragment:** `web/share-link.js`
     keeps the program in `#p=...` only (never a query or a request) and sends

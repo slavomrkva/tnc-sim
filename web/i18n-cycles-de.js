@@ -22,6 +22,8 @@
     253: 'Nutenfräsen',
     256: 'Rechteckzapfen',
     257: 'Kreiszapfen',
+    233: 'Planfräsen',
+    232: 'Planfräsen',
     220: 'Muster Kreis',
     221: 'Muster Linien',
     7:   'Nullpunkt',
@@ -105,7 +107,17 @@
     'Spacing in 1st axis':   'Abstand 1. Achse',
     'Spacing in 2nd axis':   'Abstand 2. Achse',
     'Number of columns':     'Anzahl Spalten',
-    'Number of lines':       'Anzahl Zeilen'
+    'Number of lines':       'Anzahl Zeilen',
+    'Milling strategy':      'Bearbeitungsstrategie',
+    'Milling direction':     'Fräsrichtung',
+    'Starting point in 3rd axis': 'Startpunkt 3. Achse',
+    'End point in 3rd axis': 'Endpunkt 3. Achse',
+    'Maximum plunging depth': 'Max. Zustell-Tiefe',
+    'Safety clearance to the side': 'Sicherheits-Abstand Seite',
+    '1st limit':             '1. Begrenzung',
+    '2nd limit':             '2. Begrenzung',
+    '3rd limit':             '3. Begrenzung',
+    'Surface position':      'Flächenlage'
   };
 
   CYCLES.forEach(function (cyc) {

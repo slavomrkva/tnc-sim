@@ -41,9 +41,9 @@ function evaluateFnJump(jump,qVars){
 
 var EXPANDED_BLOCK_LIMIT=200000;
 // Cycles whose Q parameters stand in the rows below CYCL DEF.
-var CYCLE_WITH_Q_ROWS=/^CYCL DEF (?:200|201|203|205|206|207|208|209|220|221|240|247|251|252|253|256|257)\b/;
+var CYCLE_WITH_Q_ROWS=/^CYCL DEF (?:200|201|203|205|206|207|208|209|220|221|232|233|240|247|251|252|253|256|257)\b/;
 var CYCLE_Q_ROW=/^Q\d+\s*(?:=|\s+(?:AUTO|FAUTO|FMAX))/i;
-var SUPPORTED_CYCLES='7, 8, 10, 200, 201, 203, 205, 206, 207, 208, 209, 220, 221, 240, 247, 251, 252, 253, 256, 257';
+var SUPPORTED_CYCLES='7, 8, 10, 200, 201, 203, 205, 206, 207, 208, 209, 220, 221, 232, 233, 240, 247, 251, 252, 253, 256, 257';
 
 // Runs the program flow (LBL, CALL LBL, FN 9..12) and returns the NC blocks in
 // the order in which they execute. Each entry has the text, srcLine (the
@@ -455,7 +455,11 @@ var CYCLE_Q_PARAMS={
   // Studs (pp. 213, 218). The examples of the older manuals end before Q215 (iTNC 530,
   // TNC 320 10/2018: 256 after Q437, 257 after Q376), so the rest is optional.
   256:cycleQSpec('Q218 Q424 Q219 Q425 Q220 Q368 Q224 Q367 Q207 Q351 Q201 Q202 Q206 Q200 Q203 Q204 Q370 Q437','Q215 Q369 Q338 Q385'),
-  257:cycleQSpec('Q223 Q222 Q368 Q207 Q351 Q201 Q202 Q206 Q200 Q203 Q204 Q370 Q376','Q215 Q369 Q338 Q385')
+  257:cycleQSpec('Q223 Q222 Q368 Q207 Q351 Q201 Q202 Q206 Q200 Q203 Q204 Q370 Q376','Q215 Q369 Q338 Q385'),
+  // Face milling (pp. 235, 481). Q367 of 233 is newer than the cycle; without it
+  // the tool position is the start corner, as with Q367=-1.
+  233:cycleQSpec('Q215 Q389 Q350 Q218 Q219 Q227 Q386 Q369 Q202 Q370 Q207 Q385 Q253 Q357 Q200 Q204 Q347 Q348 Q349 Q220 Q368 Q338','Q367'),
+  232:cycleQSpec('Q389 Q225 Q226 Q227 Q386 Q218 Q219 Q202 Q369 Q370 Q207 Q385 Q253 Q200 Q357 Q204')
 };
 // Input ranges from the parameter tables of the cycles manual (pp. 182-199 and
 // 264-269): a list of values or [from, to] as an object. The signs of Q200, Q201
@@ -472,7 +476,7 @@ var CYCLE_Q_RANGES=(function(){
   }
   // Drilling cycles 203, 205 and 240 (pp. 91-92, 101-103, 124-125). A feed may
   // also be FAUTO or FMAX (cycleAutoFeedParameter, cycleRapidParameter).
-  var dwell={min:0,max:3600}, feed={min:0,max:MAX}, drilling={Q201:any,Q202:notNegative,Q206:feed,
+  var dwell={min:0,max:3600}, feed={min:0,max:MAX}, limit=[-2,-1,0,1,2], drilling={Q201:any,Q202:notNegative,Q206:feed,
     Q212:notNegative,Q205:notNegative,Q211:dwell,Q208:feed,Q256:notNegative,Q395:[0,1]};
   return {
     203:ranges([position,drilling],{Q210:dwell,Q213:{min:0,max:99999,whole:true}}),
@@ -493,7 +497,13 @@ var CYCLE_Q_RANGES=(function(){
     // Studs (pp. 210-212, 216-217): the allowance for side may be negative.
     256:ranges([position,pocket],{Q218:positive,Q424:positive,Q219:positive,Q425:positive,Q220:any,Q368:any,
       Q224:angle,Q367:[0,1,2,3,4],Q370:{min:0.0001,max:1.9999},Q437:[0,1,2,3,4]}),
-    257:ranges([position,pocket],{Q223:positive,Q222:positive,Q368:any,Q370:{min:0.0001,max:1.9999},Q376:{min:-1,max:359}})
+    257:ranges([position,pocket],{Q223:positive,Q222:positive,Q368:any,Q370:{min:0.0001,max:1.9999},Q376:{min:-1,max:359}}),
+    // Face milling (pp. 231-234, 479-481).
+    233:ranges([position],{Q215:[0,1,2],Q389:[0,1,2,3,4],Q350:[1,2],Q218:any,Q219:any,Q227:any,Q386:any,
+      Q369:notNegative,Q202:notNegative,Q370:{min:0.0001,max:1.9999},Q207:feed,Q385:feed,Q253:feed,Q357:notNegative,
+      Q347:limit,Q348:limit,Q349:limit,Q220:notNegative,Q368:notNegative,Q338:notNegative,Q367:[-1,0,1,2,3,4]}),
+    232:ranges([position],{Q389:[0,1,2],Q225:any,Q226:any,Q227:any,Q386:any,Q218:any,Q219:any,Q202:notNegative,
+      Q369:notNegative,Q370:{min:0.001,max:1.999},Q207:feed,Q385:feed,Q253:feed,Q357:notNegative})
   };
 })();
 
@@ -536,6 +546,15 @@ function cycleRangeIssues(cy){
   if(cy.type===257) notSmaller('Q222','Q223','the blank diameter Q222 must not be smaller than the finished diameter Q223');
   var studSize=cy.type===256?Math.min(cy.Q218,cy.Q219):cy.type===257?cy.Q223:NaN;
   if(studSize>0&&cy.Q368<0&&-cy.Q368>=studSize/2-1e-9) report('the negative allowance for side Q368 removes the whole stud');
+  if(faceCycle(cy.type)){
+    ['Q218','Q219'].forEach(function(q){ if(cy[q]===0) report(q+' side length must not be 0'); });
+    if(typeof cy.Q227==='number'&&typeof cy.Q386==='number'&&cy.Q386>cy.Q227)
+      report('the end point Q386 must lie below the starting point Q227 (pp. 230, 478)');
+    if(cy.type===232){ positive('Q207'); positive('Q385'); }
+    positive('Q253');
+    if(cy.type===233&&cy.Q389===4&&(cy.Q347||cy.Q348||cy.Q349))
+      report('limits Q347 to Q349 are not possible with helical machining Q389=4');
+  }
   if(cy.type===220&&cy.Q247===0&&cy.Q241>1&&cy.Q245===cy.Q246)
     report('the starting angle Q245 and the stopping angle Q246 must differ when Q247 is 0');
   return issues;
@@ -563,8 +582,10 @@ function pocketPlacement(cy,start){
 // XY position after a cycle call. Cycle 253 with Q367 other than 0 leaves the
 // tool at the center of the left slot arc (p. 194), the stud cycles 256 and 257
 // where their last pass ended (pp. 208, 214); that point needs the radius effR.
-function cycleEndPoint(cy,start,effR){
+// The face milling cycles 232 and 233 also need the tool (R2, LCUTS).
+function cycleEndPoint(cy,start,effR,tool){
   if(cy&&(cy.type===256||cy.type===257)) return studEndPoint(cy,start,effR);
+  if(cy&&faceCycle(cy.type)) return faceEndPoint(cy,start,effR,tool);
   if(!cy||cy.type!==253||!cy.Q367||!cy.Q201) return start;
   var work=pocketWork(cy);
   if(!work.rough&&!work.side&&!work.floor) return start;
@@ -701,6 +722,260 @@ function studEndPoint(cy,start,effR){
   if(!(effR>0)||unusable) return {x:NaN,y:NaN,z:0}; // the call is rejected; the position is unknown
   var g=studGeometry(cy,start), last=work.side?g.finished:studOffset(g.finished,cy.Q368);
   return transformPoint(g.frame,studFeaturePoint(last,effR,g.feature,work.side&&!work.floor?cy.Q368+2:2));
+}
+
+// Cycles 232 and 233 FACE MILLING (cycles manual pp. 225-235, 476-481). Both mill
+// the rectangle Q218 x Q219 from Q227 down to Q386. 232 starts at the corner
+// Q225/Q226, 233 at the tool position (Q367 = -1) or at the point that Q367 names;
+// the signs of Q218 and Q219 point from the start corner into the surface. The
+// paths run in the local system u (machining direction: X, or Y with Q350 = 2 of
+// 233) and v (stepover direction), both counted from the start corner.
+function faceCycle(type){ return type===232||type===233; }
+// The workpiece surface of a cycle: Q227 of the face milling cycles, else Q203.
+function cycleSurfaceKey(cy){ return cy&&faceCycle(cy.type)?'Q227':'Q203'; }
+// Sides with a wall (Q347 to Q349 of 233): -1/+1 the negative/positive end of the
+// main axis, -2/+2 of the secondary axis.
+function faceWalls(cy){
+  var walls={any:false};
+  if(cy.type===233) ['Q347','Q348','Q349'].forEach(function(q){ if(cy[q]){ walls[cy[q]]=true; walls.any=true; } });
+  return walls;
+}
+// 232 always roughs and finishes the floor when Q369 > 0; 233 follows Q215, and
+// its side allowance is finished only at a wall (p. 229).
+function faceWork(cy){
+  var op=cy.type===233?cy.Q215:0, walls=faceWalls(cy);
+  return {rough:op!==2,floor:op!==1&&cy.Q369>0,side:op!==1&&cy.Q368>0&&walls.any,walls:walls};
+}
+
+// Every move of one call of Cycle 232 or 233 at `start` (programmed coordinates),
+// as {x, y, z, rapid, feed, vertical}. The parser plays the moves and the
+// validator takes the end position from them. opts: toolCallFeed (FAUTO) and
+// line (for the budget error). A problem that stops the cycle is in `error`.
+function facePlan(cy,start,effR,tool,opts){
+  opts=opts||{};
+  var EPS=1e-6, f233=cy.type===233, s=cy.Q389, work=faceWork(cy), walls=work.walls;
+  var out={moves:[],warnings:[],error:null,end:{x:start.x,y:start.y}};
+  function mm(value){ return String(Math.round(value*1000)/1000)+' mm'; }
+  function fail(msg){ out.error=msg; out.moves=[]; out.end={x:NaN,y:NaN}; return out; }
+  var total=cy.Q227-cy.Q386, floor=cy.Q369, R=effR;
+  if(!(total>EPS)) return out; // depth 0: not executed (pp. 230, 478); Q386 above Q227 is a range error
+  if(!(R>0)) return fail('effective tool radius (R+DR) is '+mm(R)+', must be greater than 0');
+  if(f233&&s===4&&walls.any) return fail('limits Q347 to Q349 are not possible with helical machining Q389=4');
+  if(floor>0&&floor>=total-EPS) return fail('the allowance for floor Q369 must be smaller than the depth Q227 - Q386');
+  if(!work.rough&&!work.side&&!work.floor){
+    out.warnings.push('Q215=2 finishes only the allowance for floor Q369 and, at a limit, the allowance for side Q368 \u2014 nothing is machined');
+    return out;
+  }
+
+  // Start corner and local system.
+  var ax=Math.abs(cy.Q218), ay=Math.abs(cy.Q219), sx=cy.Q218<0?-1:1, sy=cy.Q219<0?-1:1, cornerX, cornerY;
+  if(!f233){ cornerX=cy.Q225; cornerY=cy.Q226; }
+  else if(cy.Q367===undefined||cy.Q367===-1){ cornerX=start.x; cornerY=start.y; }
+  else {
+    var place=cy.Q367, minX=place===0?start.x-ax/2:(place===1||place===4?start.x:start.x-ax);
+    var minY=place===0?start.y-ay/2:(place<3?start.y:start.y-ay);
+    cornerX=sx>0?minX:minX+ax; cornerY=sy>0?minY:minY+ay;
+  }
+  var alongX=!f233||cy.Q350!==2, Lu=alongX?ax:ay, Wv=alongX?ay:ax;
+  function at(u,v){ var a=alongX?u:v, b=alongX?v:u; return {x:cornerX+sx*a,y:cornerY+sy*b}; }
+  var a0=walls[sx>0?-1:1], a1=walls[sx>0?1:-1], b0=walls[sy>0?-2:2], b1=walls[sy>0?2:-2];
+  var wU0=!!(alongX?a0:b0), wU1=!!(alongX?a1:b1), wV0=!!(alongX?b0:a0), wV1=!!(alongX?b1:a1);
+
+  // Stepover: Q370 x R; 232 reduces it by the corner radius R2 of the tool (p. 480).
+  var base=R;
+  if(!f233&&tool&&Number(tool.R2)>0) base=R-Math.max(0,Number(tool.R2)+(Number(tool.DR2)||0));
+  if(!(base>EPS)) return fail('the corner radius R2 of the tool leaves no flat cutting width for the stepover Q370');
+  var step=cy.Q370*base, infeed=cy.Q202, lcuts=tool&&tool.LCUTS>0?tool.LCUTS:Infinity;
+  if(f233) infeed=Math.min(infeed,lcuts); // p. 230
+  var q357=cy.Q357, clr=cycleQ(cy,200,2), safeZ=cy.Q227+clr, top=Math.max(safeZ,cy.Q227+cycleQ(cy,204,50));
+  var side=f233?cy.Q368:0, rho=f233?cy.Q220:0;
+  // Strategies 2 and 3 with a wall at a path end run as on p. 228.
+  var limited=f233&&(s===2||s===3)&&(wU0||wU1);
+  // Path ends: start point 1 lies R + Q357 before the surface; the end point
+  // lies R + Q357 behind it (0, 2) or at its edge (1, 3), see pp. 226-227, 476-477.
+  var uOut=-(R+q357), far=s===0||s===2?Lu+q357+R:(f233?Lu+q357:Lu), near=s===0?uOut:(f233?-q357:0);
+
+  function rate(value){
+    if(value==='FMAX') return {rapid:true};
+    if(value==='FAUTO') value=opts.toolCallFeed;
+    return value>=CYCLE_RAPID_FEED?{rapid:true}:{feed:value};
+  }
+  var RAPID={rapid:true}, mill=rate(cy.Q207), finish=rate(cy.Q385), pre=rate(cy.Q253);
+  var millOk=mill.rapid||mill.feed>0;
+
+  var cur={x:start.x,y:start.y,z:start.z||0}, moves=out.moves, lu=null, lv=null;
+  function push(p,z,how,vertical){
+    if(Math.abs(p.x-cur.x)+Math.abs(p.y-cur.y)+Math.abs(z-cur.z)<EPS) return;
+    if(moves.length>=PROGRAM_SEGMENT_LIMIT) throw programBudgetError(opts.line);
+    moves.push({x:p.x,y:p.y,z:z,rapid:!!how.rapid,feed:how.rapid?9999:how.feed,vertical:!!vertical});
+    cur={x:p.x,y:p.y,z:z};
+  }
+  function go(u,v,how){ push(at(u,v),cur.z,how,false); lu=u; lv=v; }
+  function toZ(z,how){ push(cur,z,how,true); }
+  function above(z){ return Math.min(safeZ,z+clr); }
+  function arc(cu,cv,r,from,to,how){
+    if(r<EPS) return;
+    var n=Math.max(4,Math.ceil(cycleArcSegments(r)*Math.abs(to-from)/(2*Math.PI)));
+    for(var k=1;k<=n;k++){ var t=from+(to-from)*k/n; go(cu+r*Math.cos(t),cv+r*Math.sin(t),how); }
+  }
+  // Back to start point 1 at FMAX, at the set-up clearance above Q227 (outside
+  // the surface the blank may still stand up to Q227).
+  function home(p){ go(p.u,p.v,RAPID); }
+  // Cross positions of the paths, with the allowance a at a wall. On an open side
+  // the tool center runs along the edge.
+  function rows(a){
+    var lo=wV0?R+a:0, hi=wV1?Wv-R-a:Wv;
+    if(hi<lo-EPS||(wU0&&wU1&&Lu-2*(R+a)<-EPS)) return null;
+    hi=Math.max(lo,hi);
+    var n=hi-lo>EPS?Math.ceil((hi-lo)/step-1e-9):0, list=[];
+    if(n>=PROGRAM_SEGMENT_LIMIT) throw programBudgetError(opts.line);
+    for(var i=0;i<=n;i++) list.push(n?lo+(hi-lo)*i/n:lo);
+    return list;
+  }
+  if(!rows(work.rough?side:0)){
+    return fail('the tool (\u00d8 '+mm(2*R)+') is too large for the surface between the limits'+(work.rough&&side>0?' with the allowance Q368':''));
+  }
+  // Start point 1. Beside a wall the tool plunges on the open side of the first
+  // path; in a corner between two walls it plunges into the material.
+  function startPoint(a,r){
+    var v0=rows(a)[0];
+    if(!wU0||s===4) return {u:uOut,v:s===4?0:v0};
+    if(wV0) return {u:R+a,v:v0};
+    return {u:R+a,v:v0-Math.max(r,R+q357)};
+  }
+  if(wU0&&wV0) out.warnings.push('the limits enclose the start corner \u2014 the tool plunges into the material there');
+
+  // Helical machining (Q389 = 4, p. 229): rectangles inwards with a constant
+  // stepover, entered tangentially from start point 1, ending on the center line.
+  function spiral(how){
+    var tmax=Math.min(Lu,Wv)/2, n=Math.ceil(tmax/step-1e-9), d=tmax/n;
+    if(n*4>=PROGRAM_SEGMENT_LIMIT) throw programBudgetError(opts.line);
+    for(var i=0;i<n;i++){
+      var t=i*d;
+      go(Lu-t,t,how); go(Lu-t,Wv-t,how); go(t,Wv-t,how); go(t,t+d,how);
+    }
+    go(Lu-tmax,tmax,how); go(Lu-tmax,Wv-tmax,how);
+  }
+  // One infeed of 233 at the level z from start point 1, back there at the end.
+  function level233(z,how,a,descend){
+    var vs=rows(a), n=vs.length-1, P;
+    if(limited){
+      var uS=wU0?R+a:uOut, uE=wU1?Lu-R-a:far;
+      var r=Math.max(0,Math.min(rho,(uE-uS)/(wU0&&wU1?2:1)));
+      var rowR=function(i){ return wV0?Math.min(r,vs[i]-vs[0]):r; };
+      P=startPoint(a,r);
+      home(P); toZ(z,descend);
+      for(var i=0;i<=n;i++){
+        var ri=rowR(i);
+        // Approach and departure on arcs of Q220 at a wall (p. 228).
+        if(wU0){ go(uS,vs[i]-ri,how); arc(uS+ri,vs[i]-ri,ri,Math.PI,Math.PI/2,how); }
+        if(wU1){ go(uE-ri,vs[i],how); arc(uE-ri,vs[i]-ri,ri,Math.PI/2,0,how); }
+        else go(uE,vs[i],how);
+        if(i<n){ go(uS,lv,pre); go(uS,vs[i+1]-(wU0?rowR(i+1):0),pre); }
+      }
+    } else {
+      P=startPoint(a,0);
+      home(P); toZ(z,descend);
+      if(s===4) spiral(how);
+      else {
+        var turnS=wU0?R+a:near, turnE=wU1?Lu-R-a:far;
+        if(wU0) go(turnS,vs[0],how);
+        for(var j=0;j<=n;j++){
+          if(s>=2&&j){ toZ(above(z),RAPID); go(uOut,vs[j],RAPID); toZ(z,pre); }
+          go(s<2&&j%2?turnS:turnE,vs[j],how);
+          // Meander: stepover outside at Q253 (Q389 = 0), else in the material.
+          if(s<2&&j<n) go(lu,vs[j+1],s===0&&(j%2?!wU0:!wU1)?pre:how);
+        }
+      }
+    }
+    toZ(safeZ,RAPID);
+    return P;
+  }
+  // Side finishing of 233 at every wall (p. 229): from the allowance to the
+  // finished wall and along it, Q338 per infeed down to the floor allowance.
+  function sideFinish(bottom){
+    var height=cy.Q227-bottom, st=Math.min(cy.Q338>0?cy.Q338:height,lcuts), zs=[];
+    for(var done=0;done<height-EPS;){ done=Math.min(height,done+st); zs.push(cy.Q227-done); }
+    var list=[];
+    if(wV0) list.push({cross:true,at:0,dir:1});
+    if(wV1) list.push({cross:true,at:Wv,dir:-1});
+    if(wU0) list.push({cross:false,at:0,dir:1});
+    if(wU1) list.push({cross:false,at:Lu,dir:-1});
+    if(list.length*zs.length*6>=PROGRAM_SEGMENT_LIMIT) throw programBudgetError(opts.line);
+    list.forEach(function(w){
+      // Along the wall: to R before another wall, R + Q357 beyond an open end.
+      var len=w.cross?Lu:Wv, w0=w.cross?wU0:wV0, w1=w.cross?wU1:wV1;
+      var s0=w0?R:-(R+q357), s1=w1?len-R:len+R+q357, p0=w0?R+side:s0, p1=w1?len-R-side:s1;
+      var fin=w.at+w.dir*R, off=w.at+w.dir*(R+side);
+      function to(along,normal,how){ if(w.cross) go(along,normal,how); else go(normal,along,how); }
+      zs.forEach(function(z){
+        to(p0,off,RAPID); toZ(z,pre);
+        to(s0,fin,finish); to(s1,fin,finish); to(p1,off,finish);
+        toZ(safeZ,RAPID);
+      });
+    });
+  }
+
+  var roughDepth=total-(floor>0?floor:0), count=infeed>0?Math.ceil(roughDepth/infeed-1e-9):1, zs=[];
+  if(count>=PROGRAM_SEGMENT_LIMIT) throw programBudgetError(opts.line);
+  for(var k=1;k<=count;k++) zs.push(cy.Q227-roughDepth*k/count);
+  if(f233){
+    // From the current position to start point 1 in the plane, then to the set-up
+    // clearance (p. 226); later infeeds start there at Q253 (Q207 beside a wall).
+    var first=startPoint(work.rough?side:0,0), last=first;
+    push(at(first.u,first.v),cur.z,RAPID,false); lu=first.u; lv=first.v;
+    toZ(safeZ,RAPID);
+    var started=false;
+    var descendRate=function(){ var d=(!started||limited)&&millOk?mill:pre; started=true; return d; };
+    if(work.rough) zs.forEach(function(z){ last=level233(z,mill,side,descendRate()); });
+    if(work.side){ sideFinish(cy.Q386+(floor>0?floor:0)); started=true; }
+    if(work.floor) last=level233(cy.Q386,finish,0,descendRate());
+    if(limited){
+      // To the 2nd set-up clearance, then back to the position before the cycle (p. 228).
+      toZ(top,RAPID); push({x:start.x,y:start.y},top,RAPID,false);
+      out.end={x:start.x,y:start.y};
+    } else {
+      if(work.side&&!work.floor) last=startPoint(0,0);
+      home(last); toZ(top,RAPID);
+      out.end=at(last.u,last.v);
+    }
+    return out;
+  }
+
+  // Cycle 232: start point 1 with the positioning logic of p. 476, then each
+  // infeed machines the surface in the reverse order of the one before.
+  var vs=rows(0), n=vs.length-1, P={u:uOut,v:vs[0]}, levels=zs.map(function(z){ return {z:z,how:mill}; });
+  if(floor>0) levels.push({z:cy.Q386,how:finish});
+  if(cur.z>top+EPS){ push(at(P.u,P.v),cur.z,RAPID,false); toZ(safeZ,RAPID); }
+  else { toZ(top,RAPID); push(at(P.u,P.v),top,RAPID,false); toZ(safeZ,RAPID); }
+  lu=P.u; lv=P.v;
+  var paths=[];
+  for(var i=0;i<=n;i++) paths.push({i:i,d:s===2||i%2===0?1:-1});
+  if(levels.length*paths.length*4>=PROGRAM_SEGMENT_LIMIT) throw programBudgetError(opts.line);
+  levels.forEach(function(level,li){
+    var list=li%2?paths.slice().reverse().map(function(p){ return {i:p.i,d:-p.d}; }):paths;
+    toZ(level.z,li&&s===1?level.how:pre);
+    list.forEach(function(p,j){
+      var v=vs[p.i];
+      if(s===2&&j){ toZ(above(level.z),RAPID); go(p.d>0?uOut:far,v,pre); toZ(level.z,pre); }
+      else if(j) go(lu,v,s===0?pre:level.how);
+      go(p.d>0?far:(s===2?uOut:near),v,level.how);
+    });
+  });
+  toZ(top,RAPID);
+  out.end=at(lu,lv);
+  return out;
+}
+
+// Where Cycle 232 or 233 leaves the tool; NaN when the call is rejected.
+function faceEndPoint(cy,start,effR,tool){
+  var unknown={x:NaN,y:NaN,z:0};
+  var unusable=cycleRangeIssues(cy).length||CYCLE_Q_PARAMS[cy.type].required.some(function(q){ return typeof cy[q]!=='number'&&cy[q]!=='FAUTO'&&cy[q]!=='FMAX'; });
+  if(unusable) return unknown;
+  try{
+    var plan=facePlan(cy,{x:start.x,y:start.y,z:0},effR,tool,{});
+    return plan.error?unknown:{x:plan.end.x,y:plan.end.y,z:0};
+  } catch(e){ return unknown; }
 }
 
 // Points of the patterns 220 (p. 264) and 221 (p. 266-268, rows back and forth).
@@ -961,6 +1236,7 @@ function normalizeNcBlockWhitespace(lineText){
 }
 
 function cycleAutoFeedParameter(cycleNum,qName){
+  if(faceCycle(cycleNum)) return qName==='Q207'||qName==='Q385'||qName==='Q253';
   if(cycleNum===251||cycleNum===252||cycleNum===253||cycleNum===256||cycleNum===257) return qName==='Q206'||qName==='Q207'||qName==='Q385';
   if(cycleNum===203) return qName==='Q206'||qName==='Q208';
   if(cycleNum===205) return qName==='Q206'||qName==='Q208'||qName==='Q253'||qName==='Q373';
@@ -968,11 +1244,13 @@ function cycleAutoFeedParameter(cycleNum,qName){
   return (cycleNum===200||cycleNum===206||cycleNum===201||cycleNum===208) && qName==='Q206';
 }
 
-// Feeds of the drilling cycles and the plunging feed of the studs that the manual
-// also allows as FMAX (pp. 92, 102, 103, 125, 211, 216). Elsewhere FMAX stays an
+// Feeds of the drilling cycles, the plunging feed of the studs and the
+// pre-positioning feed of the face milling cycles that the manual also allows as
+// FMAX (pp. 92, 102, 103, 125, 211, 216, 232, 480). Elsewhere FMAX stays an
 // error in the validator.
 function cycleRapidParameter(cycleNum,qName){
   if(cycleNum===203) return qName==='Q208';
+  if(faceCycle(cycleNum)) return qName==='Q253';
   if(cycleNum===256||cycleNum===257) return qName==='Q206';
   if(cycleNum===205) return qName==='Q208'||qName==='Q253'||qName==='Q373';
   return cycleNum===240&&qName==='Q253';
@@ -988,7 +1266,7 @@ function rigidTapping(cycleNum){
 // (the validator rejects it); in the drilling cycles it is no number at all.
 function cycleRapidValue(cycleNum,qName){
   if(cycleRapidParameter(cycleNum,qName)) return 'FMAX';
-  return cycleNum===203||cycleNum===205||cycleNum===206||cycleNum===207||cycleNum===240||cycleNum===256||cycleNum===257?NaN:9999;
+  return cycleNum===203||cycleNum===205||cycleNum===206||cycleNum===207||cycleNum===240||cycleNum===256||cycleNum===257||faceCycle(cycleNum)?NaN:9999;
 }
 
 // The parameter whose sign gives the working direction: Q201, or the centering
@@ -1297,6 +1575,8 @@ function validateProgram(code, liveEdit){
     if(_cQ204!==undefined&&typeof _cQ204==='number'&&_cQ204<0) probs.push({line:valCycleLine,sev:'err',msg:'Q204 safety clearance must be >= 0 (got '+_cQ204+')'});
     if(_cQ201!==undefined&&typeof _cQ201==='number'&&_cQ201===0) probs.push({line:valCycleLine,sev:'warn',msg:_depthQ+' = 0: cycle will not execute'});
     if(_cQ201!==undefined&&typeof _cQ201==='number'&&_cQ201>0) probs.push({line:valCycleLine,sev:'err',msg:cycleDepthSignMessage(_depthQ,_cQ201)+' — the cycle will not cut'});
+    if(faceCycle(valCycleNum)&&typeof valCycleQ.Q227==='number'&&valCycleQ.Q227===valCycleQ.Q386)
+      probs.push({line:valCycleLine,sev:'warn',msg:'CYCL '+valCycleNum+': Q227 = Q386 (depth 0): cycle will not execute'});
     var _qNumBad=function(q,pred){ return typeof valCycleQ[q]==='number'&&pred(valCycleQ[q]); };
     if(valCycleNum===200){
       if(_qNumBad('Q206',function(v){return v<=0;})||_qNumBad('Q202',function(v){return v<0;})||_qNumBad('Q210',function(v){return v<0;})||_qNumBad('Q211',function(v){return v<0;})) probs.push({line:valCycleLine,sev:'err',msg:'CYCL 200: Q206 must be > 0 and Q202/Q210/Q211 must be >= 0'});
@@ -1384,7 +1664,7 @@ function validateProgram(code, liveEdit){
       valCycleRan=false;
       if(valLastX!==null&&valLastY!==null){
         var _cycleTool=typeof getToolByNum==='function'?getToolByNum(valToolNum):null;
-        var _cycleEnd=cycleEndPoint(valCallCycle,{x:valLastX,y:valLastY},_cycleTool?effectiveCompRadius(_cycleTool,valToolDR):NaN);
+        var _cycleEnd=cycleEndPoint(valCallCycle,{x:valLastX,y:valLastY},_cycleTool?effectiveCompRadius(_cycleTool,valToolDR):NaN,_cycleTool);
         valLastX=isFinite(_cycleEnd.x)?_cycleEnd.x:null; valLastY=isFinite(_cycleEnd.y)?_cycleEnd.y:null;
       }
     }
@@ -2497,6 +2777,8 @@ function parseProgramBounded(code){
       pushParseProblem(parseProblems, {line:srcLine, sev:'err', msg:'CYCL '+cy.type+': Q200 and Q204 safety clearances must be >= 0 — no cycle path generated'});
       return;
     }
+    // Face milling has no Q201/Q203: its depth runs from Q227 to Q386.
+    if(faceCycle(cy.type)){ millFace(cy, srcLine, rc); return; }
     // A2: a positive programmed depth drives the tool the wrong way on a real
     // control (actual behavior depends on machine parameter displayDepthErr).
     // The safe simulator baseline is a validation error and NO cutting path —
@@ -3521,6 +3803,23 @@ function parseProgramBounded(code){
     feed=oldFeed;
   }
 
+  // Cycles 232 and 233 FACE MILLING: facePlan gives the moves.
+  function millFace(cy,srcLine,rc){
+    var name='CYCL '+cy.type;
+    if(!cycleParamsUsable(cy)) return;
+    var tool=getToolByNum(toolNum), plan=facePlan(cy,pos,effectiveCompRadius(tool,curDRpgm),tool,{toolCallFeed:toolCallFeed,line:srcLine});
+    plan.warnings.forEach(function(msg){ pushParseProblem(parseProblems,{line:srcLine,sev:'warn',msg:name+': '+msg}); });
+    if(plan.error){ pushParseProblem(parseProblems,{line:srcLine,sev:'err',msg:name+': '+plan.error+' \u2014 no cutting path generated'}); return; }
+    checkBudget(plan.moves.length,srcLine);
+    var oldFeed=feed;
+    plan.moves.forEach(function(m){
+      feed=m.feed;
+      var retract=m.rapid&&m.vertical; // marked like the retracts of the other cycles
+      pushSeg({x:m.x,y:m.y,z:m.z},m.rapid,srcLine,rc,retract,retract);
+    });
+    feed=oldFeed;
+  }
+
   // Cycles 220 and 221 are DEF-active: they call the last machining cycle at every
   // point as soon as their last parameter is read (cycles manual pp. 262-268).
   // Their Q200, Q203, Q204 and Q224 replace the same parameters of that cycle, also
@@ -3538,7 +3837,8 @@ function parseProgramBounded(code){
     var count=patternCount(pattern), savedOrigin=_metaOriginLine, savedType=_metaCycleType, oldFeed=feed;
     checkBudget(count*2,line);
     _metaOriginLine=pattern.originLine; _metaCycleType=cycle.type;
-    var safeZ=cycle.Q203+cycle.Q200, high=Math.max(safeZ,cycle.Q203+cycle.Q204), low={};
+    var surface=cycle[cycleSurfaceKey(cycle)]; // face milling: Q227, the pattern's Q203 does not apply
+    var safeZ=surface+cycle.Q200, high=Math.max(safeZ,surface+cycle.Q204), low={};
     for(q in cycle) low[q]=cycle[q];
     low.Q204=cycle.Q200; // the tool stays at the set-up clearance between two points
     var previous=null, problemCount=parseProblems.length;
@@ -3756,12 +4056,15 @@ function parseProgramBounded(code){
       var end=cartesianArcEnd(core,pos), shift=iz?pos.z+parseFloat(iz[1]):(z?parseFloat(z[1]):0);
       var cycle={}, key;
       for(key in activeCycle) if(Object.prototype.hasOwnProperty.call(activeCycle,key)) cycle[key]=activeCycle[key];
-      cycle.Q203=cycleQ(activeCycle,203,0)+shift;
-      var safeZ=cycle.Q203+cycleQ(cycle,200,2), startZ=Math.max(shift,safeZ);
+      // Face milling: Z shifts both Q227 and Q386.
+      var surfaceKey=cycleSurfaceKey(activeCycle), surface=cycleQ(activeCycle,+surfaceKey.slice(1),0)+shift;
+      cycle[surfaceKey]=surface;
+      if(faceCycle(cycle.type)) cycle.Q386=cycleQ(activeCycle,386,0)+shift;
+      var safeZ=surface+cycleQ(cycle,200,2), startZ=Math.max(shift,safeZ);
       var previousFeed=feed, previousDefinedFeed=lastDefinedFeed, state=beginPositioningFeed(core);
       // At or below the surface the tool first retracts to the clearance height.
-      if(pos.z<=cycle.Q203+1e-9)
-        pushSeg({x:pos.x,y:pos.y,z:Math.max(safeZ,cycle.Q203+cycleQ(cycle,204,50))},state.rapid,srcLine,rcState);
+      if(pos.z<=surface+1e-9)
+        pushSeg({x:pos.x,y:pos.y,z:Math.max(safeZ,surface+cycleQ(cycle,204,50))},state.rapid,srcLine,rcState);
       pushSeg({x:end.x,y:end.y,z:pos.z},state.rapid,srcLine,rcState);
       pushSeg({x:pos.x,y:pos.y,z:startZ},state.rapid,srcLine,rcState);
       feed=previousFeed; lastDefinedFeed=previousDefinedFeed;
@@ -3927,7 +4230,7 @@ function parseProgramBounded(code){
       activeCycle={type:208, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-10), Q206:+(qm[206]!==undefined?qm[206]:150), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50), Q334:+(qm[334]!==undefined?qm[334]:0), Q335:+(qm[335]!==undefined?qm[335]:10), Q342:+(qm[342]!==undefined?qm[342]:0), Q351:+(qm[351]!==undefined?qm[351]:1), Q370:+(qm[370]!==undefined?qm[370]:0)};
       _metaCycleType = 208;
     }
-    else if(/^CYCL DEF (?:203|205|206|207|220|221|240|251|252|253|256|257)\b/.test(line)){
+    else if(/^CYCL DEF (?:203|205|206|207|220|221|232|233|240|251|252|253|256|257)\b/.test(line)){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
       var _newCycle={type:parseInt(line.slice(9),10), line:srcLineI, originLine:_metaOriginLine};
       (line.match(/Q\d+\s*=\s*[+-]?\d+\.?\d*/g)||[]).forEach(function(q){ var m=q.match(/^Q0*(\d+)\s*=\s*(.+)/); _newCycle['Q'+m[1]]=pFloat(m[2]); });

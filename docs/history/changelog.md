@@ -1393,7 +1393,21 @@ History through v0.845 is preserved in
   and a negative Q368 are allowed; without Q215 only roughing runs. 1500
   random programs without them give the same segments and diagnostics as
   before; 24 of 24 injected faults are caught by the new test.
-- Thirteen new regression files; all 73 Node test files pass. Programs without
+- Face milling cycles 233 and 232 (M12): one path generator `facePlan()` in
+  `core/parser-engine.js` (`millFace()` pushes its moves, `faceEndPoint()`
+  serves the validator's arc check). The surface is a rectangle in a local
+  system from its start corner (232: Q225/Q226; 233: Q367, missing = -1 = the
+  tool position; negative Q218/Q219 point the other way, Q350 = 2 runs along
+  Y). Equal infeeds of at most Q202 (233 also at most LCUTS), the last one
+  the allowance Q369 at Q385. Meander (Q389 = 0/1), line by line (2/3) and
+  for 233 a spiral inwards (4); 232 reverses every further infeed and reduces
+  the stepover by R2 + DR2. The 233 limits Q347 to Q349 stop the paths R + Q368
+  before a wall, run line by line on arcs of Q220 at the wall and finish the
+  walls (Q338 per infeed, at Q385) before the floor. Cycle feeds accept FAUTO
+  (Q207, Q385, Q253) and Q253 FMAX. Programs without them give the same
+  segments and diagnostics as before (3010 random programs); 30 of 30 injected
+  faults are caught by the new test.
+- Fourteen new regression files; all 74 Node test files pass. Programs without
   the new functions give the same segments and diagnostics as before in one-off
   comparisons (3144 before/after transformations, 709 before/after pockets).
 - Not checked: a real phone (only a 375 px window in desktop Chromium), a real

@@ -21,6 +21,10 @@ in `NOTES.md`; this file is the short, human-readable history.
   and circular stud (257). The tool starts beside the blank and mills inwards,
   in laps or on a spiral, and stays beside the stud at the end. Both are in the
   cycle list with help in English and German.
+- New face milling cycles: 233 and 232 mill a flat surface in several
+  infeeds, in a meander, line by line or (233) on a spiral. 233 can also stop
+  at up to three walls and finish them. Both are in the cycle list with help
+  in English and German.
 - New tapping cycles: tapping with a floating tap holder (206) and rigid
   tapping (207). Like the control, 206 takes the thread hand from M3/M4 and the
   pitch from Q206 / S; the simulator warns when the spindle is off or the pitch
