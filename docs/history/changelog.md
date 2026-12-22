@@ -1436,7 +1436,17 @@ History through v0.845 is preserved in
   left; 3840 programs of the test files and demos give the same segments as before
   (1e-14 mm) and the same diagnostics except for QS18; 28 of 28 injected faults are
   caught by the new test.
-- Sixteen new regression files; all 76 Node test files pass. Programs without
+- Contour pocket finishing, Cycles 23 and 24 (M15), on the area and the offset engine
+  of M14. Cycle 23 runs the laps of Cycle 22 at the full depth Q1 and comes down on a
+  quarter circle in a vertical plane where there is room. Cycle 24 (`slSidePlan()`)
+  follows every contour at R + Q14 in infeeds of Q10; `slContact()` looks for a place
+  where the tangential arc fits and starts in material that is already cleared. The
+  rough-out tool Q438 (-1 = that of the last Cycle 22) gives the check of p. 301.
+  Islands without a pocket are milled around. About 1500 random programs with 22, 23
+  and 24 had no damaged contour, rapid move in the material or material left; 4087
+  programs of the test files without the new cycles give exactly the same segments and
+  diagnostics as before; 33 of 33 injected faults are caught by the new test.
+- Seventeen new regression files; all 77 Node test files pass. Programs without
   the new functions give the same segments and diagnostics as before in one-off
   comparisons (3144 before/after transformations, 709 before/after pockets).
 - Not checked: a real phone (only a 375 px window in desktop Chromium), a real

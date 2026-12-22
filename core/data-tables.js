@@ -435,12 +435,12 @@ var CYCLES = [
       {q:'Q448', def:'+2',     name:'Path extension',         unit:'mm',       desc:'Extension of the path at both ends of an area (Q18)'},
     ]
   },
-  // Contour pocket: 20 is the data for 21 and 22, all three use the subcontours of
-  // Cycle 14 (cycles manual pp. 280-296).
+  // Contour pocket: 20 is the data for 21 to 24, they all use the subcontours of
+  // Cycle 14 (cycles manual pp. 280-303).
   {
     num: 20,
     name: 'Contour Data',
-    desc: 'Depth, allowances and clearances for Cycles 21 and 22. Acts at once; define it before them.',
+    desc: 'Depth, allowances and clearances for Cycles 21 to 24. Acts at once; define it before them.',
     params: [
       {q:'Q1',    def:'-20',     name:'Milling depth',           unit:'mm',       desc:'Incremental depth from the surface Q5, negative'},
       {q:'Q2',    def:'+1',      name:'Path overlap factor',     unit:'',         desc:'Stepover = Q2 x tool radius, up to 1.9999'},
@@ -476,6 +476,29 @@ var CYCLES = [
       {q:'Q208',  def:'+99999',  name:'Retraction feed rate',    unit:'mm/min',   desc:'Feed rate out of the pocket; 0 = feed rate Q12'},
       {q:'Q401',  def:'+100',    name:'Feed rate factor',        unit:'%',        desc:'Milling feed rate where the tool cuts with its full width'},
       {q:'Q404',  def:'+0',      name:'Fine roughing strategy',  unit:'',         desc:'Between the places with Q18: 0 = along the contour at depth, 1 = retract to the safety clearance'},
+    ]
+  },
+  {
+    num: 23,
+    name: 'Floor Finishing',
+    desc: 'Mills the floor allowance Q4 of the pocket of Cycle 14 down to the depth Q1. Needs the data of Cycle 20.',
+    params: [
+      {q:'Q11',   def:'+150',    name:'Feed rate — plunge',      unit:'mm/min',   desc:'Feed rate in the tool axis and on the approach arc'},
+      {q:'Q12',   def:'+500',    name:'Feed rate — milling',     unit:'mm/min',   desc:'Feed rate in the working plane'},
+      {q:'Q208',  def:'+99999',  name:'Retraction feed rate',    unit:'mm/min',   desc:'Feed rate out of the pocket; 0 = feed rate Q12'},
+    ]
+  },
+  {
+    num: 24,
+    name: 'Side Finishing',
+    desc: 'Mills the side allowance Q3 along every contour of Cycle 14. Needs the data of Cycle 20.',
+    params: [
+      {q:'Q9',    def:'+1',      name:'Direction of rotation',   unit:'',         desc:'+1 = climb (counterclockwise in a pocket with M3), -1 = up-cut'},
+      {q:'Q10',   def:'+5',      name:'Plunging depth',          unit:'mm',       desc:'Infeed per pass; its sign has no effect'},
+      {q:'Q11',   def:'+150',    name:'Feed rate — plunge',      unit:'mm/min',   desc:'Feed rate in the tool axis'},
+      {q:'Q12',   def:'+500',    name:'Feed rate — milling',     unit:'mm/min',   desc:'Feed rate in the working plane'},
+      {q:'Q14',   def:'+0',      name:'Allowance for side',      unit:'mm',       desc:'Allowance that stays after finishing; smaller than Q3 of Cycle 20'},
+      {q:'Q438',  def:'-1',      name:'Rough-out tool',          unit:'',         desc:'Number of the tool that roughed the pocket; -1 = the tool of the last Cycle 22, 0 = not roughed'},
     ]
   },
   {

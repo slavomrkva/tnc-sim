@@ -33,6 +33,8 @@
     20:  'Kontur-Daten',
     21:  'Vorbohren',
     22:  'Räumen',
+    23:  'Schlichten Tiefe',
+    24:  'Schlichten Seite',
     270: 'Konturzug-Daten',
     25:  'Konturzug',
     247: 'Bezugspunkt setzen'

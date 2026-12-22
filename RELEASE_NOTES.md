@@ -36,6 +36,10 @@ in `NOTES.md`; this file is the short, human-readable history.
   overlap and allowances, Cycle 21 drills where the mill plunges. With a larger
   tool in Q18, Cycle 22 mills only what this tool left. All three are in the
   cycle list with help in English and German.
+- Finishing of the contour pocket: Cycle 23 mills the floor allowance, Cycle 24
+  the walls of the pocket and its islands with a tangential approach. Like the
+  control, 24 reports an error when Cycle 20 leaves no allowance for the side. With only
+  an island defined it also mills around a contour from outside.
 - New tapping cycles: tapping with a floating tap holder (206) and rigid
   tapping (207). Like the control, 206 takes the thread hand from M3/M4 and the
   pitch from Q206 / S; the simulator warns when the spindle is off or the pitch

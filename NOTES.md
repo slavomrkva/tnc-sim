@@ -105,18 +105,19 @@ retain their original terms. This does not change the Android repository.
     refills stock must set `VX.top=null`.
 13. **Cycle calls:** `CYCL CALL POS` positions with R0 and its feed acts only
    on that move; its Z is added to Q203 (Q227 and Q386 in 232/233, Q5 and Q7 in 25 and
-   in the Cycle 20 data of 21 and 22) for that one call. M89, M99 and
+   in the Cycle 20 data of 21 to 24) for that one call. M89, M99 and
    `CYCL CALL` under RL/RR are validator errors.
    **Cycle feeds and visibility:** cycle `FAUTO` uses the active `TOOL CALL`
    feed. The official `AUTO` spelling is equivalent only for the feeds that
    `cycleAutoFeedParameter` lists per cycle (Q206 in 200, 201, 206 and 208; Q206,
    Q207 and Q385 in 251 to 253, 256 and 257; Q207, Q385 and Q253 in 232 and 233;
-   Q11 and Q12 in 25; Q11 in 21; Q11, Q12, Q19 and Q208 in 22;
+   Q11 and Q12 in 24 and 25; Q11 in 21; Q11, Q12, Q19 and Q208 in 22;
+   Q11, Q12 and Q208 in 23;
    the feeds of 203, 205 and 240); reject it on
    non-feed Q parameters. FMAX is a cycle value only where
    `cycleRapidParameter` allows it (Q208, Q253, Q373 of the drilling cycles,
    Q206 of the stud cycles 256 and 257, Q253 of the face cycles 232 and 233,
-   Q208 of Cycle 22),
+   Q208 of Cycles 22 and 23),
    and a cycle feed of 20000 mm/min or more moves at FMAX. The Q popup offers
    FAUTO and FMAX by the same two functions. Positioning
    `F AUTO` is equivalent to `FAUTO` in every supported positioning family.
@@ -348,7 +349,7 @@ retain their original terms. This does not change the Android repository.
     than the tool radius. A tool that is too large therefore leaves material and
     gives a warning; unlike RL/RR in the main program this is no error (p. 306).
     `contourTrainRun()` gives parser and validator the same plan and messages.
-    Cycles 21 and 22 use all labels (`slPocketRun()`) with the DEF-active data of
+    Cycles 21 to 24 use all labels (`slPocketRun()`) with the DEF-active data of
     Cycle 20. Their subcontours are closed automatically and may start with
     Cycles 7, 8 and 10, which stay active for the following labels and end with
     the cycle (p. 280). `slCombine()` builds one area that lies to the left of
@@ -356,7 +357,12 @@ retain their original terms. This does not change the Android repository.
     forwards is climb with M3 for pockets and islands alike. Tolerances: contours
     count as touching within 0.2 um (`SL_TOL`), chords of arcs deviate up to
     0.01 mm. Cycle 21 must drill at `slDeepest()`, the point where Cycle 22
-    plunges, so keep that call before the rounding Q8.
+    plunges, so keep that call before the rounding Q8. Cycle 23 runs the laps of
+    Cycle 22 at the depth Q1 (same `slPocketPlan()`). Cycle 24 (`slSidePlan()`)
+    follows `slOffset()` at R + Q14; R + Q14 must be smaller than the radius of the
+    rough-out tool + Q3, else it is the control's error (p. 301). Q438 = -1 is the
+    tool of the last Cycle 22 that cut something; parser and validator each remember
+    it. Only Cycle 24 accepts islands without a pocket (contour milling, p. 301).
 
 27. **Share links are untrusted and stay in the fragment:** `web/share-link.js`
     keeps the program in `#p=...` only (never a query or a request) and sends
