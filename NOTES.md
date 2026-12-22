@@ -109,9 +109,10 @@ retain their original terms. This does not change the Android repository.
    **Cycle feeds and visibility:** cycle `FAUTO` uses the active `TOOL CALL`
    feed. The official `AUTO` spelling is equivalent only for the feeds that
    `cycleAutoFeedParameter` lists per cycle (Q206 in 200, 201, 206 and 208; Q206,
-   Q207 and Q385 in 251 to 253; the feeds of 203, 205 and 240); reject it on
+   Q207 and Q385 in 251 to 253, 256 and 257; the feeds of 203, 205 and 240); reject it on
    non-feed Q parameters. FMAX is a cycle value only where
-   `cycleRapidParameter` allows it (Q208, Q253, Q373 of the drilling cycles),
+   `cycleRapidParameter` allows it (Q208, Q253, Q373 of the drilling cycles,
+   Q206 of the stud cycles 256 and 257),
    and a cycle feed of 20000 mm/min or more moves at FMAX. The Q popup offers
    FAUTO and FMAX by the same two functions. Positioning
    `F AUTO` is equivalent to `FAUTO` in every supported positioning family.
@@ -320,7 +321,13 @@ retain their original terms. This does not change the Android repository.
     stay, but Q200, Q203, Q204 (and Q224 for Cycle 251) keep the values of the
     pattern. `RCUTS` is the number of center-cutting teeth, not the cutting
     width of the TNC tool table, so the plunging helix always has the effective
-    tool radius.
+    tool radius. The stud cycles 256 and 257 share no generator with
+    `millPocket`: `studGeometry()` describes the blank and the stud as one
+    convex shape (rectangle, corner radius or chamfer, circle = a=b=0) and
+    `studLap()` gives every lap the same 8 edges, so laps blend into a spiral.
+    The tool plunges 2 mm outside the blank and the cycle ends beside the stud
+    (`studEndPoint()`, used by `cycleEndPoint()`), not at the start. A missing
+    Q215 means roughing only (older programs); Q206 accepts FMAX.
 
 27. **Share links are untrusted and stay in the fragment:** `web/share-link.js`
     keeps the program in `#p=...` only (never a query or a request) and sends

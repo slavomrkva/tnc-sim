@@ -41,9 +41,9 @@ function evaluateFnJump(jump,qVars){
 
 var EXPANDED_BLOCK_LIMIT=200000;
 // Cycles whose Q parameters stand in the rows below CYCL DEF.
-var CYCLE_WITH_Q_ROWS=/^CYCL DEF (?:200|201|203|205|206|207|208|209|220|221|240|247|251|252|253)\b/;
+var CYCLE_WITH_Q_ROWS=/^CYCL DEF (?:200|201|203|205|206|207|208|209|220|221|240|247|251|252|253|256|257)\b/;
 var CYCLE_Q_ROW=/^Q\d+\s*(?:=|\s+(?:AUTO|FAUTO|FMAX))/i;
-var SUPPORTED_CYCLES='7, 8, 10, 200, 201, 203, 205, 206, 207, 208, 209, 220, 221, 240, 247, 251, 252, 253';
+var SUPPORTED_CYCLES='7, 8, 10, 200, 201, 203, 205, 206, 207, 208, 209, 220, 221, 240, 247, 251, 252, 253, 256, 257';
 
 // Runs the program flow (LBL, CALL LBL, FN 9..12) and returns the NC blocks in
 // the order in which they execute. Each entry has the text, srcLine (the
@@ -451,7 +451,11 @@ var CYCLE_Q_PARAMS={
   247:cycleQSpec('Q339'),
   251:cycleQSpec('Q215 Q218 Q219 Q220 Q368 Q224 Q367 Q207 Q351 Q201 Q202 Q369 Q206 Q338 Q200 Q203 Q204 Q370 Q366','Q385 Q439'),
   252:cycleQSpec('Q215 Q223 Q368 Q207 Q351 Q201 Q202 Q369 Q206 Q338 Q200 Q203 Q204 Q370 Q366','Q385 Q439'),
-  253:cycleQSpec('Q215 Q218 Q219 Q368 Q374 Q367 Q207 Q351 Q201 Q202 Q369 Q206 Q338 Q200 Q203 Q204 Q366','Q385 Q439')
+  253:cycleQSpec('Q215 Q218 Q219 Q368 Q374 Q367 Q207 Q351 Q201 Q202 Q369 Q206 Q338 Q200 Q203 Q204 Q366','Q385 Q439'),
+  // Studs (pp. 213, 218). The examples of the older manuals end before Q215 (iTNC 530,
+  // TNC 320 10/2018: 256 after Q437, 257 after Q376), so the rest is optional.
+  256:cycleQSpec('Q218 Q424 Q219 Q425 Q220 Q368 Q224 Q367 Q207 Q351 Q201 Q202 Q206 Q200 Q203 Q204 Q370 Q437','Q215 Q369 Q338 Q385'),
+  257:cycleQSpec('Q223 Q222 Q368 Q207 Q351 Q201 Q202 Q206 Q200 Q203 Q204 Q370 Q376','Q215 Q369 Q338 Q385')
 };
 // Input ranges from the parameter tables of the cycles manual (pp. 182-199 and
 // 264-269): a list of values or [from, to] as an object. The signs of Q200, Q201
@@ -485,7 +489,11 @@ var CYCLE_Q_RANGES=(function(){
     251:ranges([position,pocket],{Q218:positive,Q219:positive,Q220:notNegative,Q224:angle,Q367:[0,1,2,3,4],
       Q370:{min:0.0001,max:1.41},Q366:[0,1,2]}),
     252:ranges([position,pocket],{Q223:positive,Q370:{min:0.1,max:1999},Q366:[0,1]}),
-    253:ranges([position,pocket],{Q218:positive,Q219:positive,Q374:angle,Q367:[0,1,2,3,4],Q366:[0,1,2]})
+    253:ranges([position,pocket],{Q218:positive,Q219:positive,Q374:angle,Q367:[0,1,2,3,4],Q366:[0,1,2]}),
+    // Studs (pp. 210-212, 216-217): the allowance for side may be negative.
+    256:ranges([position,pocket],{Q218:positive,Q424:positive,Q219:positive,Q425:positive,Q220:any,Q368:any,
+      Q224:angle,Q367:[0,1,2,3,4],Q370:{min:0.0001,max:1.9999},Q437:[0,1,2,3,4]}),
+    257:ranges([position,pocket],{Q223:positive,Q222:positive,Q368:any,Q370:{min:0.0001,max:1.9999},Q376:{min:-1,max:359}})
   };
 })();
 
@@ -514,6 +522,20 @@ function cycleRangeIssues(cy){
   if(cy.type===207&&cy.Q239===0) report('Q239 thread pitch must not be 0 (+ right-hand, - left-hand thread)');
   if(cy.type===205&&cy.Q379>0&&cy.Q201<0&&cy.Q379>=-cy.Q201)
     report('the deepened starting point Q379 must lie above the depth Q201');
+  // The blank must not be smaller than the stud (pp. 210, 216); the corner radius
+  // or chamfer Q220 must fit into the shorter side.
+  function notSmaller(blank,finished,text){
+    if(typeof cy[blank]==='number'&&typeof cy[finished]==='number'&&cy[blank]<cy[finished]) report(text);
+  }
+  if(cy.type===256){
+    notSmaller('Q424','Q218','the blank side length Q424 must not be smaller than the first side length Q218');
+    notSmaller('Q425','Q219','the blank side length Q425 must not be smaller than the second side length Q219');
+    if(cy.Q218>0&&cy.Q219>0&&Math.abs(cy.Q220)>Math.min(cy.Q218,cy.Q219)/2+1e-9)
+      report('the '+(cy.Q220<0?'chamfer':'corner radius')+' Q220 is larger than half the shorter side');
+  }
+  if(cy.type===257) notSmaller('Q222','Q223','the blank diameter Q222 must not be smaller than the finished diameter Q223');
+  var studSize=cy.type===256?Math.min(cy.Q218,cy.Q219):cy.type===257?cy.Q223:NaN;
+  if(studSize>0&&cy.Q368<0&&-cy.Q368>=studSize/2-1e-9) report('the negative allowance for side Q368 removes the whole stud');
   if(cy.type===220&&cy.Q247===0&&cy.Q241>1&&cy.Q245===cy.Q246)
     report('the starting angle Q245 and the stopping angle Q246 must differ when Q247 is 0');
   return issues;
@@ -538,14 +560,147 @@ function pocketPlacement(cy,start){
     frame:buildTransform(['shift','rotation'],center,null,angle+(width>length?90:0))};
 }
 
-// XY position after a cycle call. Only Cycle 253 with Q367 other than 0 leaves
-// the tool at another place (p. 194): at the center of the left slot arc.
-function cycleEndPoint(cy,start){
+// XY position after a cycle call. Cycle 253 with Q367 other than 0 leaves the
+// tool at the center of the left slot arc (p. 194), the stud cycles 256 and 257
+// where their last pass ended (pp. 208, 214); that point needs the radius effR.
+function cycleEndPoint(cy,start,effR){
+  if(cy&&(cy.type===256||cy.type===257)) return studEndPoint(cy,start,effR);
   if(!cy||cy.type!==253||!cy.Q367||!cy.Q201) return start;
   var work=pocketWork(cy);
   if(!work.rough&&!work.side&&!work.floor) return start;
   var place=pocketPlacement(cy,start);
   return transformPoint(place.frame,{x:(place.width-place.length)/2,y:0,z:0});
+}
+
+// Cycles 256 RECTANGULAR STUD and 257 CIRCULAR STUD (cycles manual pp. 208-218).
+// A stud contour is a convex shape: the rectangle with the half sides a and b,
+// its corners cut by the chamfer leg c, then widened by rho in every direction.
+// A rounded stud is a smaller rectangle plus rho, a circle a point plus rho. The
+// tool center path of every such shape has the same eight edges with fixed
+// normals and an arc of 45 degrees at each vertex, so the laps of one cycle can
+// be blended point by point into a spiral.
+var STUD_NORMALS=(function(){ var h=Math.SQRT1_2; return [[1,0],[h,h],[0,1],[-h,h],[-1,0],[-h,-h],[0,-1],[h,-h]]; })();
+// Edge of the start (Q437): 0 = middle of the right side, 1 to 4 = the corners
+// lower left, lower right, upper right and upper left (p. 212).
+var STUD_FEATURE=[0,5,7,1,3];
+
+function studShape(a,b,c,rho){ return {a:a,b:b,c:c,rho:rho}; }
+
+function studVertices(shape){
+  var a=shape.a, b=shape.b, c=Math.max(0,Math.min(shape.c,a,b));
+  return [[a,b-c],[a-c,b],[c-a,b],[-a,b-c],[-a,c-b],[c-a,-b],[a-c,-b],[a,c-b]];
+}
+
+function studExtent(shape){ return {x:shape.a+shape.rho,y:shape.b+shape.rho}; }
+
+// The shape grown by s, or shrunk for a negative s (mitered, which is exact for a
+// convex polygon once the rounding rho is used up).
+function studOffset(shape,s){
+  if(s>=0||shape.rho>=-s) return studShape(shape.a,shape.b,shape.c,shape.rho+s);
+  var e=-s-shape.rho;
+  return studShape(shape.a-e,shape.b-e,Math.max(0,shape.c-e*(2-Math.SQRT2)),0);
+}
+
+function studBlend(from,to,t){
+  return studShape(from.a+(to.a-from.a)*t,from.b+(to.b-from.b)*t,from.c+(to.c-from.c)*t,from.rho+(to.rho-from.rho)*t);
+}
+
+// Point of the tool center on the start edge, `lead` further out.
+function studFeaturePoint(shape,R,feature,lead){
+  var V=studVertices(shape), p=V[(feature+7)%8], q=V[feature], n=STUD_NORMALS[feature], off=shape.rho+R+(lead||0);
+  return {x:(p[0]+q[0])/2+off*n[0],y:(p[1]+q[1])/2+off*n[1]};
+}
+
+// One closed lap of the tool center around the shape, from the start edge and
+// back, counterclockwise or clockwise. Every lap has the same number of points.
+function studLap(shape,R,arcSteps,feature,ccw){
+  var V=studVertices(shape), off=shape.rho+R, points=[];
+  for(var i=0;i<8;i++){
+    var p=V[(i+7)%8], q=V[i], n=STUD_NORMALS[i], a0=Math.atan2(n[1],n[0]);
+    points.push({x:(p[0]+q[0])/2+off*n[0],y:(p[1]+q[1])/2+off*n[1]},{x:q[0]+off*n[0],y:q[1]+off*n[1]});
+    for(var k=1;k<=arcSteps;k++){
+      var a=a0+Math.PI/4*k/arcSteps;
+      points.push({x:q[0]+off*Math.cos(a),y:q[1]+off*Math.sin(a)});
+    }
+  }
+  var first=feature*(2+arcSteps), lap=points.slice(first).concat(points.slice(0,first));
+  lap.push(lap[0]);
+  return ccw?lap:lap.reverse();
+}
+
+// Largest distance of a point of `outer` from `inner`. A lap around `inner`
+// removes everything up to 2R from it.
+function studGap(outer,inner){
+  var W=studVertices(inner), worst=0;
+  studVertices(outer).forEach(function(q){
+    var inside=true, d=Infinity;
+    for(var i=0;i<8;i++){
+      var p=W[(i+7)%8], r=W[i], ex=r[0]-p[0], ey=r[1]-p[1], len2=ex*ex+ey*ey, n=STUD_NORMALS[i];
+      var t=len2>0?Math.max(0,Math.min(1,((q[0]-p[0])*ex+(q[1]-p[1])*ey)/len2)):0;
+      d=Math.min(d,Math.hypot(q[0]-p[0]-t*ex,q[1]-p[1]-t*ey));
+      if((q[0]-p[0])*n[0]+(q[1]-p[1])*n[1]>1e-9) inside=false;
+    }
+    worst=Math.max(worst,(inside?0:d)+outer.rho-inner.rho);
+  });
+  return worst;
+}
+
+// Number of laps from `outer` to `target`: the same stepover on each side, at
+// most Q370 x R (p. 210), and more laps where a corner would leave material
+// between two laps (owner's decision 2026-12-22).
+function studLapCount(outer,target,R,stepover,line){
+  var a=studExtent(outer), b=studExtent(target), widest=Math.max(0,a.x-b.x,a.y-b.y);
+  var first=Math.max(1,Math.ceil(widest/stepover-1e-9)), reach=2*R*0.98;
+  for(var n=first;;n++){
+    if(n>PROGRAM_SEGMENT_LIMIT) throw programBudgetError(line);
+    var fits=true;
+    for(var i=0;i<n&&fits;i++) fits=studGap(studBlend(outer,target,i/n),studBlend(outer,target,(i+1)/n))<=reach;
+    if(fits) return n;
+  }
+}
+
+// The blank, at least as large as the contour that the tool mills: a blank as
+// large as the stud is allowed (the older manuals' example of 257 has one).
+function studOuter(blank,target){
+  var t=studExtent(target);
+  if(!blank.a&&!blank.b) return studShape(0,0,0,Math.max(blank.rho,t.x));
+  return studShape(Math.max(blank.a,t.x),Math.max(blank.b,t.y),0,0);
+}
+
+// Contour, blank and place of a stud call at `start`. frame maps the local system
+// (zero in the stud center, x along Q218, the start edge for 257 on +x) to the
+// programmed one. Q367 tells which point of the stud the tool stands on; the
+// rotation Q224 is about it (p. 210).
+function studGeometry(cy,start){
+  if(cy.type===257){
+    // Q376=-1: the control chooses the start (TNC 320 manual 10/2018, p. 183);
+    // the simulator takes 0 degrees, as Q437=0 of Cycle 256 (owner's decision 2026-12-22).
+    var angle=cy.Q376===-1?0:cy.Q376;
+    return {finished:studShape(0,0,0,cy.Q223/2),blank:studShape(0,0,0,cy.Q222/2),feature:0,spiral:true,
+      frame:buildTransform(['shift','rotation'],{x:start.x,y:start.y,z:0},null,angle)};
+  }
+  var a=cy.Q218/2, b=cy.Q219/2, r=Math.max(0,cy.Q220), c=Math.max(0,-cy.Q220), place=cy.Q367, call={x:0,y:0,z:0};
+  if(place){ call.x=(place===1||place===4?-1:1)*a; call.y=(place<3?-1:1)*b; }
+  var offset=transformPoint(buildTransform(['rotation'],null,null,cy.Q224),call), approach=cy.Q437||0;
+  return {finished:studShape(a-r,b-r,c,r),blank:studShape(cy.Q424/2,cy.Q425/2,0,0),feature:STUD_FEATURE[approach],
+    spiral:approach!==0,frame:buildTransform(['shift','rotation'],{x:start.x-offset.x,y:start.y-offset.y,z:0},null,cy.Q224)};
+}
+
+// What a stud call does. Without Q215 (older cycle versions, which had no
+// finishing) only roughing runs and the allowance Q368 stays.
+function studWork(cy){
+  return pocketWork(cy.Q215===undefined?{Q215:1}:cy);
+}
+
+// Where a stud cycle ends: 2 mm beside its last contour on the start edge, or at
+// the approach point of the side finishing (Q368 + 2 mm) when that came last.
+function studEndPoint(cy,start,effR){
+  var work=studWork(cy);
+  if(!(cy.Q201<0)||(!work.rough&&!work.side&&!work.floor)) return start;
+  var unusable=cycleRangeIssues(cy).length||CYCLE_Q_PARAMS[cy.type].required.some(function(q){ return typeof cy[q]!=='number'&&cy[q]!=='FAUTO'&&cy[q]!=='FMAX'; });
+  if(!(effR>0)||unusable) return {x:NaN,y:NaN,z:0}; // the call is rejected; the position is unknown
+  var g=studGeometry(cy,start), last=work.side?g.finished:studOffset(g.finished,cy.Q368);
+  return transformPoint(g.frame,studFeaturePoint(last,effR,g.feature,work.side&&!work.floor?cy.Q368+2:2));
 }
 
 // Points of the patterns 220 (p. 264) and 221 (p. 266-268, rows back and forth).
@@ -806,17 +961,19 @@ function normalizeNcBlockWhitespace(lineText){
 }
 
 function cycleAutoFeedParameter(cycleNum,qName){
-  if(cycleNum===251||cycleNum===252||cycleNum===253) return qName==='Q206'||qName==='Q207'||qName==='Q385';
+  if(cycleNum===251||cycleNum===252||cycleNum===253||cycleNum===256||cycleNum===257) return qName==='Q206'||qName==='Q207'||qName==='Q385';
   if(cycleNum===203) return qName==='Q206'||qName==='Q208';
   if(cycleNum===205) return qName==='Q206'||qName==='Q208'||qName==='Q253'||qName==='Q373';
   if(cycleNum===240) return qName==='Q206'||qName==='Q253';
   return (cycleNum===200||cycleNum===206||cycleNum===201||cycleNum===208) && qName==='Q206';
 }
 
-// Feeds of the drilling cycles that the manual also allows as FMAX (pp. 92, 102,
-// 103, 125). Elsewhere FMAX stays an error in the validator.
+// Feeds of the drilling cycles and the plunging feed of the studs that the manual
+// also allows as FMAX (pp. 92, 102, 103, 125, 211, 216). Elsewhere FMAX stays an
+// error in the validator.
 function cycleRapidParameter(cycleNum,qName){
   if(cycleNum===203) return qName==='Q208';
+  if(cycleNum===256||cycleNum===257) return qName==='Q206';
   if(cycleNum===205) return qName==='Q208'||qName==='Q253'||qName==='Q373';
   return cycleNum===240&&qName==='Q253';
 }
@@ -831,7 +988,7 @@ function rigidTapping(cycleNum){
 // (the validator rejects it); in the drilling cycles it is no number at all.
 function cycleRapidValue(cycleNum,qName){
   if(cycleRapidParameter(cycleNum,qName)) return 'FMAX';
-  return cycleNum===203||cycleNum===205||cycleNum===206||cycleNum===207||cycleNum===240?NaN:9999;
+  return cycleNum===203||cycleNum===205||cycleNum===206||cycleNum===207||cycleNum===240||cycleNum===256||cycleNum===257?NaN:9999;
 }
 
 // The parameter whose sign gives the working direction: Q201, or the centering
@@ -995,7 +1152,7 @@ function validateProgram(code, liveEdit){
   var toolCallLine=-1;
   var firstMoveLine=-1;
   var firstCuttingMoveLine=-1;
-  var valToolNum=0;
+  var valToolNum=0, valToolDR=0; // DR of the TOOL CALL
   var valZ=null;
   var valSurfZ=null;
   var valLastX=null, valLastY=null; // tracks XY position for geometry and compensation checks
@@ -1226,7 +1383,8 @@ function validateProgram(code, liveEdit){
     if(valCycleRan){
       valCycleRan=false;
       if(valLastX!==null&&valLastY!==null){
-        var _cycleEnd=cycleEndPoint(valCallCycle,{x:valLastX,y:valLastY});
+        var _cycleTool=typeof getToolByNum==='function'?getToolByNum(valToolNum):null;
+        var _cycleEnd=cycleEndPoint(valCallCycle,{x:valLastX,y:valLastY},_cycleTool?effectiveCompRadius(_cycleTool,valToolDR):NaN);
         valLastX=isFinite(_cycleEnd.x)?_cycleEnd.x:null; valLastY=isFinite(_cycleEnd.y)?_cycleEnd.y:null;
       }
     }
@@ -1386,6 +1544,7 @@ function validateProgram(code, liveEdit){
       hasToolCall=true; toolCallLine=srcI;
       valSpindleS=0;
       var _valSm=u.match(/\bS(\d+)/); if(_valSm) valSpindleS=parseInt(_valSm[1]);
+      var _valDr=u.match(/\bDR([+-]?\d+(?:\.\d+)?)/); valToolDR=_valDr?parseFloat(_valDr[1]):0;
       valToolCallPendingSpindle=true;
       var _tm=u.match(/TOOL CALL (\d+)/);
       if(_tm){
@@ -2355,6 +2514,9 @@ function parseProgramBounded(code){
     if(cy.type===251||cy.type===252||cy.type===253){
       millPocket(cy, srcLine, rc, {surfZ:surfZ, safeZ:safeZ, safe2Z:safe2Z, depthZ:depthZ, clearance:q200});
     }
+    else if(cy.type===256||cy.type===257){
+      millStud(cy, srcLine, rc, {surfZ:surfZ, safeZ:safeZ, safe2Z:safe2Z, depthZ:depthZ, clearance:q200});
+    }
     else if(drilling){
       drillCycle(cy, srcLine, rc, {surfZ:surfZ, safeZ:safeZ, safe2Z:safe2Z, depth:depth, clearance:q200});
     }
@@ -3218,6 +3380,147 @@ function parseProgramBounded(code){
     feed=oldFeed;
   }
 
+  // Cycles 256 RECTANGULAR STUD and 257 CIRCULAR STUD (cycles manual pp. 208-218).
+  // The tool plunges beside the blank, at the start position 2 mm outside it, and
+  // mills inwards to the stud at every infeed: in laps with a stepover on the
+  // start edge (256 with Q437=0) or on a spiral (256 from a corner, 257). It
+  // reaches and leaves the contour on tangential semicircles and stays beside
+  // the stud at the end (pp. 208, 214). The geometry is in studGeometry.
+  function millStud(cy,srcLine,rc,levels){
+    var name='CYCL '+cy.type;
+    if(!cycleParamsUsable(cy)) return;
+    function warn(msg){ pushParseProblem(parseProblems,{line:srcLine,sev:'warn',msg:name+': '+msg}); }
+    function fail(msg){ pushParseProblem(parseProblems,{line:srcLine,sev:'err',msg:name+': '+msg+' \u2014 no cutting path generated'}); }
+    function mm(value){ return String(Math.round(value*1000)/1000)+' mm'; }
+
+    var EPS=1e-6, work=studWork(cy), side=cy.Q368, floor=cycleQ(cy,369,0), depth=levels.surfZ-levels.depthZ;
+    var tool=getToolByNum(toolNum), effR=effectiveCompRadius(tool,curDRpgm);
+    if(!(effR>0)){ fail('effective tool radius (R+DR) is '+mm(effR)+', must be greater than 0'); return; }
+    var g=studGeometry(cy,pos), frame=g.frame, finished=g.finished, roughShape=studOffset(finished,side);
+    if(roughShape.a<-EPS||roughShape.b<-EPS||!(Math.min(studExtent(roughShape).x,studExtent(roughShape).y)>EPS)) return; // cycleRangeIssues
+    if(floor>=depth-EPS&&floor>0){ fail('the allowance for floor Q369 must be smaller than the depth Q201'); return; }
+    if(!work.rough&&!work.side&&!work.floor){
+      warn('Q215=2 finishes only the allowances Q368 and Q369; neither is greater than 0 \u2014 nothing is machined'); return;
+    }
+    var floorShape=work.side?finished:roughShape;
+    var infeed=cy.Q202;
+    if(tool&&tool.LCUTS>0) infeed=Math.min(infeed,tool.LCUTS); // pp. 209, 215
+
+    // Climb milling with M3 runs clockwise around a stud (the opposite of a pocket),
+    // spindle direction and mirroring as in Cycle 208.
+    var dir=(cy.Q351===-1?-1:1)*(spindleDir===-1?-1:1)*(transform.mirrored?-1:1), ccw=dir===-1;
+    var stepover=cy.Q370*effR, outer=studOuter(g.blank,roughShape), approach=studOffset(outer,2);
+    var arcSteps=Math.max(2,Math.ceil(cycleArcSegments(approach.rho+effR)/8)), lapPoints=8*(2+arcSteps);
+    var normal=STUD_NORMALS[g.feature], tangent=ccw?[-normal[1],normal[0]]:[normal[1],-normal[0]];
+    var start=studFeaturePoint(outer,effR,g.feature,2); // 2 mm beside the blank (p. 208)
+    var finishStart=studFeaturePoint(finished,effR,g.feature,Math.max(0,side)+2);
+    var oldFeed=feed;
+    function feedRate(value){ return value==='FAUTO'?toolCallFeed:value; }
+    var roughFeed=feedRate(cy.Q207), finishFeed=feedRate(cycleQ(cy,385,cy.Q207));
+
+    function go(p,z,rapid){ pushSeg(transformPoint(frame,{x:p.x,y:p.y,z:z}),!!rapid,srcLine,rc); }
+    function rapidZ(z){ feed=9999; pushSeg({x:pos.x,y:pos.y,z:z},true,srcLine,rc,true,true); }
+    function rapidXY(p){ feed=9999; go(p,pos.z,true); }
+    function above(z){ return Math.min(levels.safeZ,z+levels.clearance); }
+    function plunge(z){
+      if(cy.Q206==='FMAX'){ feed=9999; pushSeg({x:pos.x,y:pos.y,z:z},true,srcLine,rc); }
+      else { feed=feedRate(cy.Q206); pushSeg({x:pos.x,y:pos.y,z:z},false,srcLine,rc); }
+    }
+    function follow(points,from){ for(var i=from;i<points.length;i++) go(points[i],pos.z); }
+    // Semicircle from one point of the start ray to another; bulge -1 lies behind
+    // the direction of travel (approach), +1 ahead of it (departure).
+    function semicircle(from,to,bulge){
+      var m={x:(from.x+to.x)/2,y:(from.y+to.y)/2}, h=Math.hypot(to.x-from.x,to.y-from.y)/2;
+      if(h<EPS) return;
+      var u={x:(from.x-m.x)/h,y:(from.y-m.y)/h}, steps=Math.max(8,Math.ceil(cycleArcSegments(h)/2));
+      for(var s=1;s<=steps;s++){
+        var c=Math.cos(Math.PI*s/steps), sn=bulge*Math.sin(Math.PI*s/steps);
+        go({x:m.x+h*(u.x*c+tangent[0]*sn),y:m.y+h*(u.y*c+tangent[1]*sn)},pos.z);
+      }
+    }
+    // One infeed from the start position to the contour `target`, then 2 mm away.
+    function millLevel(target,rate){
+      var from=g.spiral?approach:outer, count=studLapCount(from,target,effR,stepover,srcLine);
+      checkBudget((count+1)*(lapPoints+2),srcLine);
+      function lap(i){ return studLap(studBlend(from,target,i/count),effR,arcSteps,g.feature,ccw); }
+      feed=rate;
+      if(g.spiral){
+        // Each turn blends the lap before into the next one; the last lap is closed.
+        for(var i=1,before=lap(0);i<=count;i++){
+          var next=lap(i);
+          for(var k=1;k<=lapPoints;k++){
+            var w=k/lapPoints;
+            go({x:before[k].x+(next[k].x-before[k].x)*w,y:before[k].y+(next[k].y-before[k].y)*w},pos.z);
+          }
+          before=next;
+        }
+        follow(before,1);
+      } else {
+        for(var li=1;li<=count;li++){
+          var points=lap(li);
+          if(li===1) semicircle(start,points[0],-1);
+          else go(points[0],pos.z); // stepover on the start edge (p. 208)
+          follow(points,1);
+        }
+      }
+      semicircle(studFeaturePoint(target,effR,g.feature,0),studFeaturePoint(target,effR,g.feature,2),1);
+    }
+    function depthSteps(total,step){
+      checkBudget(Math.ceil(total/step)*4,srcLine);
+      var list=[];
+      for(var done=0;done<total-EPS;){ done=Math.min(total,done+step); list.push(levels.surfZ-done); }
+      return list;
+    }
+
+    // Pre-position: to another XY only at the 2nd set-up clearance or higher.
+    var first=work.rough||work.floor?start:finishStart, top=Math.max(levels.safeZ,levels.safe2Z);
+    var firstAt=transformPoint(frame,{x:first.x,y:first.y,z:0});
+    if(Math.hypot(firstAt.x-pos.x,firstAt.y-pos.y)>EPS){
+      if(pos.z<top) rapidZ(top);
+      rapidXY(first);
+    }
+    rapidZ(levels.safeZ);
+
+    var roughDepth=depth-floor, li2;
+    if(work.rough){
+      var steps=depthSteps(roughDepth,infeed), previous=levels.surfZ;
+      for(li2=0;li2<steps.length;li2++){
+        if(li2) rapidXY(start);
+        rapidZ(above(previous));
+        plunge(steps[li2]);
+        millLevel(roughShape,roughFeed);
+        rapidZ(above(steps[li2]));
+        previous=steps[li2];
+      }
+    }
+    if(work.side){
+      // The side down to the allowance for floor, Q338 per infeed (pp. 209, 215).
+      var walls=depthSteps(roughDepth,cy.Q338||roughDepth), lap=studLap(finished,effR,arcSteps,g.feature,ccw);
+      checkBudget(walls.length*(lapPoints+40),srcLine);
+      rapidXY(finishStart);
+      rapidZ(above(walls[0]));
+      feed=finishFeed;
+      for(li2=0;li2<walls.length;li2++){
+        plunge(walls[li2]);
+        feed=finishFeed;
+        semicircle(finishStart,lap[0],-1);
+        follow(lap,1);
+        semicircle(lap[0],finishStart,1);
+      }
+      rapidZ(above(walls[walls.length-1]));
+    }
+    if(work.floor){
+      // The floor in one infeed (pp. 209, 215), again from the start position.
+      rapidXY(start);
+      rapidZ(above(levels.depthZ+floor));
+      plunge(levels.depthZ);
+      millLevel(floorShape,finishFeed);
+      rapidZ(above(levels.depthZ));
+    }
+    rapidZ(top); // the tool stays beside the stud (pp. 208, 214)
+    feed=oldFeed;
+  }
+
   // Cycles 220 and 221 are DEF-active: they call the last machining cycle at every
   // point as soon as their last parameter is read (cycles manual pp. 262-268).
   // Their Q200, Q203, Q204 and Q224 replace the same parameters of that cycle, also
@@ -3624,7 +3927,7 @@ function parseProgramBounded(code){
       activeCycle={type:208, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-10), Q206:+(qm[206]!==undefined?qm[206]:150), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50), Q334:+(qm[334]!==undefined?qm[334]:0), Q335:+(qm[335]!==undefined?qm[335]:10), Q342:+(qm[342]!==undefined?qm[342]:0), Q351:+(qm[351]!==undefined?qm[351]:1), Q370:+(qm[370]!==undefined?qm[370]:0)};
       _metaCycleType = 208;
     }
-    else if(/^CYCL DEF (?:203|205|206|207|220|221|240|251|252|253)\b/.test(line)){
+    else if(/^CYCL DEF (?:203|205|206|207|220|221|240|251|252|253|256|257)\b/.test(line)){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
       var _newCycle={type:parseInt(line.slice(9),10), line:srcLineI, originLine:_metaOriginLine};
       (line.match(/Q\d+\s*=\s*[+-]?\d+\.?\d*/g)||[]).forEach(function(q){ var m=q.match(/^Q0*(\d+)\s*=\s*(.+)/); _newCycle['Q'+m[1]]=pFloat(m[2]); });

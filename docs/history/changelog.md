@@ -1380,7 +1380,20 @@ History through v0.845 is preserved in
   `loadProgramText()` in `core/editor-core.js`. Analytics events
   `share_link_created`/`share_link_opened` without data. Hidden in Capacitor;
   in ui-shell it is the Program menu item "Share link…". Precached, cache v138.
-- Twelve new regression files; all 72 Node test files pass. Programs without
+- Stud cycles 256 and 257 (M11): `millStud()` with `studGeometry()`,
+  `studLap()` and `studLapCount()` in `core/parser-engine.js`. A stud is one
+  convex shape with 8 edges (rectangle with corner radius or chamfer, circle),
+  so laps blend point by point. 256 mills concentric laps from 2 mm beside the
+  blank (Q437 = 0) or a spiral from a corner (Q437 = 1 to 4), 257 a spiral from
+  the polar angle Q376 (-1 = 0°, owner's choice). Stepover at most Q370 x R,
+  plus extra laps while a corner gap is wider than the tool (owner's choice).
+  Approach and departure are semicircles; side finishing Q338/Q385 and floor
+  finishing Q369 as in the pockets. The tool stays beside the stud
+  (`studEndPoint()` for the validator's arc check). A blank equal to the stud
+  and a negative Q368 are allowed; without Q215 only roughing runs. 1500
+  random programs without them give the same segments and diagnostics as
+  before; 24 of 24 injected faults are caught by the new test.
+- Thirteen new regression files; all 73 Node test files pass. Programs without
   the new functions give the same segments and diagnostics as before in one-off
   comparisons (3144 before/after transformations, 709 before/after pockets).
 - Not checked: a real phone (only a 375 px window in desktop Chromium), a real

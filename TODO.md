@@ -94,6 +94,8 @@
     Cycles 7, 8, 10, 247, 251–253, 220, 221, cut surface colors (C69),
     drilling Cycles 203, 205, 240 (also `qparam-panel`, default tool T9),
     tapping Cycles 206, 207 (`parser-engine`, `data-tables`, `tool-table` help text),
+    stud Cycles 256, 257 (`parser-engine`, `data-tables`, `help-popups`; web
+    help in `web/app.js`, German names in `web/i18n-cycles-de.js`),
     `loadProgramText()` shared by Import and the share link (`editor-core`).
     The share link itself (`web/share-link.js`, M10) is web-only and hidden in
     Capacitor, where `localhost` links would be useless; the app has no

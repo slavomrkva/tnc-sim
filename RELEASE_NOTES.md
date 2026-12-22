@@ -17,6 +17,10 @@ in `NOTES.md`; this file is the short, human-readable history.
 - New drilling cycles: universal drilling (203) and universal pecking (205)
   with smaller infeeds, chip breaking and dwell times, and centering (240) to a
   depth or a diameter. The tool table has a new NC spot drill T9 (Ø12, 90°).
+- New stud cycles: rectangular stud (256) with rounded or chamfered corners
+  and circular stud (257). The tool starts beside the blank and mills inwards,
+  in laps or on a spiral, and stays beside the stud at the end. Both are in the
+  cycle list with help in English and German.
 - New tapping cycles: tapping with a floating tap holder (206) and rigid
   tapping (207). Like the control, 206 takes the thread hand from M3/M4 and the
   pitch from Q206 / S; the simulator warns when the spindle is off or the pitch
