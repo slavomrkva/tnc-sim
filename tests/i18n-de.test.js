@@ -33,6 +33,7 @@ for (const m of html.matchAll(/data-i18n(?:-html|-title|-aria|-ph)?="([^"]+)"/g)
 // keys referenced via t('key', ...) in web-only JS
 const jsKeys = new Set();
 const shareLink = fs.readFileSync(path.join(root, 'web/share-link.js'), 'utf8');
+for (const m of fs.readFileSync(path.join(root, 'web/import-tools.js'), 'utf8').matchAll(/_importT\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m[1]);
 // web/share-link.js localizes through its _shareT('key', english) helper
 for (const m of shareLink.matchAll(/_shareT\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m[1]);
 for (const src of [panels, webApp]) for (const m of src.matchAll(/\bt\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m[1]);
@@ -43,6 +44,7 @@ for (const m of programAutosave.matchAll(/_programAutosaveT\(\s*'([a-zA-Z0-9.]+)
 // core/learn-tutorial.js localizes through its own _lt() wrapper (Android has no t())
 for (const m of learnTutorial.matchAll(/_lt\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m[1]);
 // core/sim-controls.js, render3d.js and measure-tool.js localize via _simTr() (Android has no t())
+for (const m of measureTool.matchAll(/\btr\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m[1]);
 for (const src of [simControls, render3d, measureTool]) for (const m of src.matchAll(/_simTr\(\s*'([a-zA-Z0-9.]+)'/g)) jsKeys.add(m[1]);
 
 // keys defined in the German map

@@ -387,7 +387,7 @@ END PGM PROGRAM MM</textarea>
           <button id="nominalToggle" onclick="toggleNominal2d()" aria-pressed="true" title="Show/hide programmed nominal contour (RL/RR)" data-i18n-title="view2d.nominalTitle" data-i18n-html="view2d.nominal" style="display:none;font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid var(--border);border-radius:5px;background:rgba(14,16,20,.7);color:var(--text3);cursor:pointer;backdrop-filter:blur(4px);">&#x25CC; Nominal</button>
           <button id="fit2dBtn" onclick="reset2dView()" title="Reset 2D zoom and pan (double-click)" data-i18n-title="view2d.fitTitle" data-i18n-html="view2d.fit" style="display:none;font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid var(--border);border-radius:5px;background:rgba(14,16,20,.7);color:var(--text3);cursor:pointer;backdrop-filter:blur(4px);">&#x229E; Fit</button>
         </div>
-        <div id="simInfoPanel" style="position:absolute;top:38px;left:10px;font-family:var(--mono);font-size:10px;color:var(--text3);line-height:1.9;display:none;pointer-events:none;"></div>
+        <div id="simInfoPanel" class="sim-panel" style="display:none;"></div>
         <div id="toolLegend" style="position:absolute;bottom:36px;left:10px;font-family:var(--mono);font-size:10px;background:rgba(14,16,20,.75);border:1px solid var(--border);border-radius:6px;padding:8px 12px;display:none;pointer-events:none;backdrop-filter:blur(4px);max-width:200px;"></div>
         <div id="refineIndicator" style="display:none;position:absolute;top:10px;left:50%;transform:translateX(-50%);font-family:var(--mono);font-size:11px;padding:6px 16px;border:1px solid rgba(74,158,255,.5);border-radius:20px;background:rgba(14,16,20,.85);color:rgba(74,158,255,.95);backdrop-filter:blur(4px);align-items:center;gap:8px;z-index:30;box-shadow:0 2px 12px rgba(0,0,0,.3);">
           <span id="refineSpinner" style="display:inline-block;width:11px;height:11px;border:2px solid rgba(74,158,255,.3);border-top-color:rgba(74,158,255,1);border-radius:50%;animation:refine-spin 0.7s linear infinite;"></span>
@@ -433,7 +433,6 @@ END PGM PROGRAM MM</textarea>
         <span class="scrub-lbl" id="scrubberBlock">Block 0 / 0</span>
         <input type="range" id="simScrubber" class="scrub-range" min="0" max="0" value="0" step="1" oninput="onScrubBlock(this.value)" onchange="onScrubBlock(this.value,true)" aria-label="Simulation timeline" data-i18n-aria="sim.timeline">
         <span class="scrub-time" id="scrubberTime">0s / 0s</span>
-        <button type="button" id="runToCursorBtn" class="scrub-btn" onclick="onRunToCursor()" title="Run to cursor (F4)" data-i18n-title="toolbar.runToCursorTitle" data-i18n="toolbar.runToCursor">To cursor</button>
       </div>
       <div class="status-bar">
         <span class="status-dot" id="statusDot"></span>
@@ -535,6 +534,7 @@ END PGM PROGRAM MM</textarea>
 <script src="core/program-autosave.js" defer></script>
 <script src="core/field-editing.js" defer></script>
 <script src="core/help-popups.js" defer></script>
+<script src="core/import-compat.js" defer></script>
 <script src="core/klartext-syntax.js" defer></script>
 <script src="core/learn-tutorial.js" defer></script>
 <script src="core/mcode-panel.js" defer></script>
@@ -553,6 +553,7 @@ END PGM PROGRAM MM</textarea>
 <script src="web/layout.js" defer></script>
 <script src="web/panels.js" defer></script>
 <script src="web/share-link.js" defer></script>
+<script src="web/import-tools.js" defer></script>
 <script src="web/app.js" defer></script>
 <script src="web/ui-shell.js" defer></script>
 <script src="web/whats-new.js" defer></script>

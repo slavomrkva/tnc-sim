@@ -10,7 +10,7 @@ in `NOTES.md`; this file is the short, human-readable history.
 
 ---
 
-## v1.016 — pocket and pattern cycles, transformations, step back
+## v1.016 — pocket and pattern cycles, transformations, timeline
 - New cycles: rectangular pocket (251), circular pocket (252), slot (253) and
   point patterns on a circle (220) or in rows (221). They are in the cycle
   list with help in English and German.
@@ -49,9 +49,9 @@ in `NOTES.md`; this file is the short, human-readable history.
 - `RND` now works next to arcs, `C`, `CR` and `CT` accept incremental `IX`/`IY`
   and a helix with `LIN_Z`. `CYCL CALL POS`, `M89` and the jumps `FN 9` to
   `FN 12` work too.
-- You can step back, drag the timeline to any block, set breakpoints by
-  clicking the line number, and run to the cursor. The live panel also shows
-  cutting speed, feed per tooth, radius compensation and Q parameters.
+- You can drag the timeline to any block and back, and set
+  breakpoints by clicking the line number. The live panel also shows
+  radius compensation and Q parameters.
 - The XY toolpath can be zoomed and moved, has a grid, shows the programmed
   contour beside the tool path, and is linked with the editor.
 - A view cube in the top right corner of the 3D view turns with the part, as in
@@ -70,6 +70,26 @@ in `NOTES.md`; this file is the short, human-readable history.
   it calls. The program is inside the link itself and is not uploaded. Whoever
   opens it is asked first, can keep their own program (Undo also brings it
   back) and chooses per tool whether to take the link's values.
+- The block count and the Back button are gone; drag the progress bar to go back.
+- Programs from a real TNC 640 now load. Label and tool names, `QL`/`QR`, `FU`,
+  `FZ`, a new speed with `TOOL CALL S…`, structure items, up to four M functions
+  and long programs (20000 lines) work. `CALL PGM`, touch probes, unsupported
+  cycles and similar blocks are skipped with a warning instead of an error.
+- The Problems panel then says that the program contains unsupported functions
+  and that they are ignored.
+- "Saved" beside the file name is no longer cut in the middle of the time.
+- Program text no longer shows below the editor's horizontal scrollbar.
+- Reset above the 3D view also scrolls the editor to the first block. Loading,
+  resetting or clearing the program ends a simulation that is still running.
+- Line numbers no longer shift against a short program while it runs.
+- After an import the simulator offers to add tools that are missing in the tool
+  table, with a diameter and type guessed from the name or the comment.
+- The status during a run is now a tidy card: tool, speed and feed,
+  active M functions and the current block, and below them only what applies:
+  shifted datum, DL/DR, label, cycle and Q parameters. It starts folded to one
+  line; the arrow opens it.
+- New mouse icons at the bottom right of the 3D view show which button rotates,
+  zooms and pans; on touch screens they show the fingers.
 
 ## v1.015 — clearer edges in the 3D view, editor fixes
 - New option Settings → 3D edges: smooth dark lines along the outline, sharp

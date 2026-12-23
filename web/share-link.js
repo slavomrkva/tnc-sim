@@ -160,8 +160,11 @@ function validateSharePayload(obj){
 // The tools the program calls, plus their replacement tools (RT), copied.
 function shareCalledTools(code, library){
   var want = {}, out = [];
-  var re = /TOOL\s+CALL\s+(\d+)/gi, m;
-  while((m = re.exec(code))) want[parseInt(m[1], 10)] = true;
+  var re = /TOOL\s+CALL\s+(?:"([^"\n]*)"|(\d+))/gi, m;
+  while((m = re.exec(code))){
+    if(m[2]) want[parseInt(m[2], 10)] = true;
+    else library.forEach(function(x){ if(x && compatToolName(x.NAME) === compatToolName(m[1])) want[x.T] = true; });
+  }
   var queue = Object.keys(want).map(Number);
   while(queue.length){
     var n = queue.shift();

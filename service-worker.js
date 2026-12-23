@@ -1,5 +1,5 @@
 // Bump this on every deploy that should invalidate old caches.
-const CACHE_VERSION = 'v138';
+const CACHE_VERSION = 'v139';
 const CACHE_NAME = `tnc-sim-${CACHE_VERSION}`;
 
 const PRECACHE_URLS = [
@@ -40,6 +40,7 @@ const PRECACHE_URLS = [
   '/core/program-autosave.js',
   '/core/field-editing.js',
   '/core/help-popups.js',
+  '/core/import-compat.js',
   '/core/klartext-syntax.js',
   '/core/learn-tutorial.js',
   '/core/mcode-panel.js',
@@ -58,6 +59,7 @@ const PRECACHE_URLS = [
   '/web/layout.js',
   '/web/panels.js',
   '/web/share-link.js',
+  '/web/import-tools.js',
   '/web/app.js',
   '/web/ui-shell.js',
   '/web/whats-new.js',

@@ -183,7 +183,7 @@ const holes = r => r.sub.filter(s => !s.rapid && s.to.z < s.from.z && s.feed ===
   at(call[0].to, -40, 0, 40, 'retract to the clearance height'); at(call[1].to, 10, 20, 40, 'traverse at that height');
 }
 rejects(DSTART + 'CYCL CALL POS X+10 Y+20', 'CYCL CALL POS X+10 Y+20', /all three coordinates/, 'missing axis');
-rejects(DSTART + 'CYCL CALL PAT F500', 'CYCL CALL PAT F500', /PAT .*not supported/, 'pattern call');
+assert.ok(H.validate(H.program(DSTART + 'CYCL CALL PAT F500')).some(p => p.sev === 'warn' && /CYCL CALL PAT is not simulated/.test(p.msg)), 'pattern call is a warning');
 rejects('TOOL CALL 4 Z S1000 F200\nL X+0 Y+0 Z+50 R0 FMAX M3\nCYCL CALL POS X+1 Y+1 Z+0', 'CYCL CALL POS X+1 Y+1 Z+0', /No cycle defined/, 'POS without a cycle');
 {
   // CY p. 52: M89 is modal, M99 calls once more and cancels it.
@@ -231,7 +231,7 @@ for(const [cond, jumps] of [
 }
 rejects(FLOW + 'FN 9: IF +Q1 EQU +1 GOTO LBL 5\nLBL 5', 'FN 9: IF +Q1 EQU +1 GOTO LBL 5', /Q1 has no value assigned/, 'undefined Q in a condition');
 rejects(FLOW + 'Q1 = 1\nFN 9: IF +Q1 EQU +1 GOTO LBL 5', 'FN 9: IF +Q1 EQU +1 GOTO LBL 5', /LBL 5 missing/, 'missing label');
-rejects(FLOW + 'Q1 = 1\nFN 9: IF +Q1 EQU +1 GOTO LBL "A"', 'FN 9: IF +Q1 EQU +1 GOTO LBL "A"', /label names/, 'named label');
+rejects(FLOW + 'Q1 = 1\nFN 9: IF +Q1 EQU +1 GOTO LBL "A"', 'FN 9: IF +Q1 EQU +1 GOTO LBL "A"', /LBL "A" missing/, 'missing named label');
 rejects(FLOW + 'Q1 = 1\nFN 10: IF +Q1 EQU +1 GOTO LBL 5\nLBL 5', 'FN 10: IF +Q1 EQU +1 GOTO LBL 5', /NE/, 'operator of another FN');
 {
   const code = H.program(FLOW + 'Q1 = 1\nLBL 1\nL X+10\nFN 9: IF +Q1 EQU +1 GOTO LBL 1');

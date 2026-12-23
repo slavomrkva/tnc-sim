@@ -58,8 +58,8 @@ L X+10 Y+0 F300`)).length,1,
 
 assert.ok(errors(body('L M3 X+10 F500')).some(problem => /M3 does not use parameters/.test(problem.msg)),
   'M must remain at the end of a positioning block');
-assert.ok(errors(body('L X+10 F500 M3 M8 M9')).some(problem => /at most two M functions/i.test(problem.msg)),
-  'the deliberate two-M simulator limit is explicit');
+assert.ok(errors(body('L X+10 F500 M3 M8 M9 M123 M124')).some(problem => /at most four M functions/i.test(problem.msg)),
+  'more than four M functions per block are an error (KT p. 232)');
 
 // Documented parameter dialogs are parsed as M parameters, never as motion.
 const parameterCases = [

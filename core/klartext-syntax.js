@@ -39,7 +39,7 @@ function _synHighlightLine(line, cycleState){
     return _synLineWithColor(line, 'syn-tool');
   }
   // Labels, their calls and the conditional jumps FN 9 to FN 12.
-  if(/^LBL\s*\d+/i.test(trimmed) || /^CALL\s+LBL(?:\s|\d|$)/i.test(trimmed) || /^FN\s*(?:9|1[0-2])\s*:/i.test(trimmed)){
+  if(/^LBL\s*[\d"]/i.test(trimmed) || /^CALL\s+LBL(?:\s|\d|"|$)/i.test(trimmed) || /^FN\s*(?:9|1[0-2])\s*:/i.test(trimmed)){
     return _synLineWithColor(line, 'syn-lbl');
   }
   if(/^;/.test(trimmed)){

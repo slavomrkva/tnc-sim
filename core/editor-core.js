@@ -11,7 +11,7 @@ function highlightActiveLine(lineIdx){
     var scrollTo = lineIdx * lh - codeEl.clientHeight / 2 + lh / 2;
     scrollTo = Math.max(0, scrollTo);
     codeEl.scrollTop = scrollTo;
-    lineNums.scrollTop = scrollTo;
+    lineNums.scrollTop = codeEl.scrollTop; // the text may not scroll as far as asked
   }
 }
 
@@ -148,6 +148,7 @@ function loadDemo(idx){
   syncEditorSelection(0,0);
   _currentDemoIdx = idx;
   _setDocName(demo.name); // header shows the picked demo's friendly name
+  if(typeof endSimulationForNewProgram==='function') endSimulationForNewProgram();
   dirty=true; updateLineNums(); runValidation();
   renderIdlePanel();
 }
@@ -276,6 +277,7 @@ function editorReset(){
     syncEditorSelection(0,0);
     _currentDemoIdx = 0; // DEFAULT_CODE is the "Complete Part" demo's code
     _setDocName((typeof DEMO_PROGRAMS!=='undefined' && DEMO_PROGRAMS[0]) ? DEMO_PROGRAMS[0].name : 'program.H');
+    if(typeof endSimulationForNewProgram==='function') endSimulationForNewProgram();
     dirty=true; updateLineNums(); runValidation();
     renderIdlePanel();
   });
@@ -300,6 +302,7 @@ function editorClear(){
   }
   _currentDemoIdx = -1;
   _setDocName('program.H'); // new unsaved program uses the default name
+  if(typeof endSimulationForNewProgram==='function') endSimulationForNewProgram();
   dirty=true; updateLineNums(); runValidation();
   renderIdlePanel();
 }
@@ -543,6 +546,17 @@ function _setDocName(name){
   if(typeof programAutosaveChanged === 'function') programAutosaveChanged();
 }
 
+// Keep the coloured text and the line numbers out of the space the textarea
+// gives to its scrollbars (or leaves free when it is dragged smaller).
+function fitEditorLayers(){
+  var hl = document.getElementById('hlLayer');
+  if(!hl || !(codeEl.clientHeight > 0)) return;
+  function spare(layer, size){ return Math.max(0, layer['offset' + size] - codeEl['client' + size]) + 'px solid transparent'; }
+  hl.style.borderBottom = spare(hl, 'Height');
+  hl.style.borderRight = spare(hl, 'Width');
+  lineNums.style.borderBottom = spare(lineNums, 'Height');
+}
+
 function updateHighlightOverlay(){
   var hl = document.getElementById('hlLayer');
   if(!hl) return;
@@ -564,6 +578,7 @@ function updateHighlightOverlay(){
     html += lineHtml + '\n';
   }
   hl.innerHTML = html;
+  fitEditorLayers();
   hl.scrollTop = codeEl.scrollTop;
   hl.scrollLeft = codeEl.scrollLeft;
 }
@@ -614,6 +629,8 @@ function renderProblems(){
   var label='';
   if(errs) label+='<span class="pc-err">\u25CF '+errs+(errs>1?' errors':' error')+'</span>';
   if(warns) label+=(errs?' \u00B7 ':'')+'<span style="color:#e8a23a">\u25CF '+warns+(warns>1?' warnings':' warning')+'</span>';
+  if(typeof ignoredFunctionsText==='function'&&visible.some(function(p){ return p.ignored; }))
+    label+=' <span class="pc-note">'+toolEsc(ignoredFunctionsText())+'</span>';
   countEl.innerHTML=label;
   var html='';
   for(var j=0;j<visible.length;j++){
@@ -862,6 +879,7 @@ function loadProgramText(text, docName){
   syncEditorSelection(0,0);
   _currentDemoIdx = -1;
   _setDocName(docName);
+  if(typeof endSimulationForNewProgram==='function') endSimulationForNewProgram();
   dirty = true; updateLineNums(); runValidation();
   renderIdlePanel();
 }
@@ -877,12 +895,13 @@ function onImportFile(e){
   var reader = new FileReader();
   reader.onload = function(ev){
     try{
-      loadProgramText(ev.target.result, file.name); // header shows the imported filename
+      loadProgramText(decodeProgramBytes(ev.target.result), file.name); // header shows the imported filename
+      if(typeof importFinished==='function') importFinished(file.name);
     }catch(err){ _toast('Import failed: '+err.message, true); }
     e.target.value = ''; // reset AFTER load so the same file can be picked again
   };
   reader.onerror = function(){ _toast('Could not read file: '+(reader.error&&reader.error.message||'unknown error'), true); e.target.value=''; };
-  reader.readAsText(file);
+  reader.readAsArrayBuffer(file);
 }
 
 function _downloadTextFile(text, filename){

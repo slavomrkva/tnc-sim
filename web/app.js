@@ -786,7 +786,6 @@ var _toolDefEditLine = -1;
 
 document.addEventListener('keydown', function(e){
   if(e.key==='Escape'){ closeHelp(); closeBugReport(); exitFieldMode(); }
-  else if(e.key==='F4'){ e.preventDefault(); if(typeof onRunToCursor==='function') onRunToCursor(); }
 });
 
 // ---------- guided block builder (Heidenhain-style conversational entry) ----------
@@ -1556,6 +1555,8 @@ if(typeof ResizeObserver!=='undefined'){
   new ResizeObserver(function(){
     var hl=document.getElementById('hlLayer');
     if(hl && codeEl){ hl.style.width=codeEl.offsetWidth+'px'; hl.style.height=codeEl.offsetHeight+'px'; }
+    fitEditorLayers();
+    syncScrollToLineNums();
   }).observe(codeEl);
 }
 
@@ -2354,20 +2355,11 @@ if(typeof initShareLink === 'function') initShareLink();
   var info = document.getElementById('simInfoPanel');
   if(!row || !info || typeof ResizeObserver === 'undefined') return;
   new ResizeObserver(function(){
-    if(row.offsetHeight) info.style.top = Math.max(38, row.offsetTop + row.offsetHeight + 1) + 'px';
+    if(row.offsetHeight) info.style.top = Math.max(44, row.offsetTop + row.offsetHeight + 6) + 'px';
   }).observe(row);
 })();
 
-// View hint — desktop vs touch
-(function(){
-  var h = document.getElementById('viewHint');
-  if(!h) return;
-  if(window.matchMedia('(pointer:coarse)').matches){
-    h.innerHTML = '<span style="color:var(--text2)">1 finger</span> orbit &nbsp; <span style="color:var(--text2)">2 fingers pinch</span> zoom &nbsp; <span style="color:var(--text2)">2 fingers drag</span> pan';
-  } else {
-    h.innerHTML = '<span style="color:var(--text2)">&#x2B2F; drag</span> orbit &nbsp; <span style="color:var(--text2)">&#x25CE; scroll</span> zoom &nbsp; <span style="color:var(--text2)">&#x2B2F; right</span> pan';
-  }
-})();
+updateViewHint();
 if(THREE_OK) init3D();
 // A loaded THREE library does not imply a usable WebGL renderer. All legacy
 // render guards must reflect actual availability before preparation/playback.

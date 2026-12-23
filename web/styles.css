@@ -236,6 +236,9 @@ header{padding:12px 20px;background:var(--surface);border-bottom:1px solid var(-
 .ph-actions .ph-btn{flex:0 0 auto;white-space:nowrap;}
 .ph-blocks{flex:0 0 auto;white-space:nowrap;}
 .program-autosave-status{font-size:9px;color:var(--text3);white-space:nowrap;font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.panel-header .program-autosave-status{display:block;line-height:1.5;}
+/* Too narrow for "Saved 22:23": the time wraps out of the one visible line. */
+.program-autosave-status[data-state="saved"],.program-autosave-status[data-state="restored"]{white-space:normal;height:1.5em;text-overflow:clip;}
 .program-autosave-status[hidden]{display:none !important;}
 .program-autosave-status[data-state="saved"],.program-autosave-status[data-state="restored"]{color:#63c59b;}
 .program-autosave-status[data-state="pending"],.program-autosave-status[data-state="saving"],.program-autosave-status[data-state="lesson"]{color:var(--text3);}
@@ -341,7 +344,11 @@ canvas#sim2d{width:100%;height:100%;display:block;}
 .tool-btn-save{font-family:var(--mono);font-size:11px;padding:6px 16px;background:var(--accent);color:#fff;border:none;border-radius:5px;cursor:pointer;}
 .tool-btn-cancel{font-family:var(--mono);font-size:11px;padding:6px 12px;background:none;border:1px solid var(--border);border-radius:5px;color:var(--text3);cursor:pointer;}
 .tool-swatch{width:12px;height:12px;border-radius:50%;display:inline-block;margin-right:4px;vertical-align:middle;border:1px solid rgba(255,255,255,.15);}
-.view-hint{position:absolute;bottom:10px;right:12px;font-family:var(--mono);font-size:10px;color:var(--text3);pointer-events:none;text-align:right;line-height:1.8;}
+.view-hint{position:absolute;bottom:8px;right:10px;display:flex;gap:12px;align-items:center;font-family:var(--mono);font-size:11px;color:var(--text3);pointer-events:none;line-height:1.4;}
+.vh-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;pointer-events:auto;}
+.vh-icon{flex-shrink:0;opacity:.95;}
+.vh-on{color:var(--accent);}
+.pc-note{margin-left:6px;color:var(--text2);font-weight:400;}
 .status-bar #statusMsg{color:var(--text2);}
 .status-bar #posDisplay{font-size:10px;letter-spacing:.04em;margin-left:auto;}
 #estTime{margin-left:0 !important;}
@@ -1097,6 +1104,8 @@ html.ui-shell .ph-btn.us-btn.us-active{background:var(--accent);border-color:var
 
 .us-pop{position:fixed;z-index:9000;box-sizing:border-box;min-width:210px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow-y:auto;padding:5px;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.35);font-family:var(--mono);font-size:12.5px;color:var(--text);}
 .us-item{display:block;box-sizing:border-box;width:100%;text-align:left;padding:7px 10px;border:0;border-radius:5px;background:none;color:var(--text);font:inherit;text-decoration:none;cursor:pointer;}
+/* Off for everyone (owner's choice 2026-12-23); other code still refers to them. */
+html.ui-shell #blockCount,html.ui-shell #stepBackBtn{display:none !important;}
 .us-item:hover,.us-item:focus-visible{background:var(--surface2);}
 .us-item.us-current{color:var(--accent);font-weight:600;}
 .us-item.us-danger{color:#e5484d;}
@@ -1599,39 +1608,51 @@ html[data-theme="light"] .line-nums .ln.bp{color:#c92a2a;}
 .scrub-range{flex:1;min-width:60px;height:4px;accent-color:var(--accent);cursor:pointer;margin:0;}
 .scrub-range:disabled{opacity:.45;cursor:default;}
 .scrub-time{white-space:nowrap;font-size:10.5px;color:var(--text3);}
-.scrub-btn{font-family:var(--mono);font-size:10px;padding:2px 8px;border:1px solid var(--border);border-radius:4px;background:var(--surface2);color:var(--text2);cursor:pointer;white-space:nowrap;flex-shrink:0;}
-.scrub-btn:hover{border-color:var(--accent);color:var(--text);}
 html[data-theme="light"].ui-shell .scrubber-bar{background:#525860 !important;border-top-color:#3f444b;color:#e3e5e8;}
 html[data-theme="light"].ui-shell .scrubber-bar .scrub-lbl{color:#f5f6f7;}
 html[data-theme="light"].ui-shell .scrubber-bar .scrub-time{color:#c8ccd1;}
-html[data-theme="light"].ui-shell .scrubber-bar .scrub-btn{background:#eef0f2;color:#15171a;border-color:transparent;}
-html[data-theme="light"].ui-shell .scrubber-bar .scrub-btn:hover{background:#ffffff;color:#000;}
 @media(max-width:520px){
   .scrubber-bar{gap:6px;padding:4px 8px;}
   .scrub-lbl{min-width:0;font-size:10px;}
   .scrub-time{display:none;}
-  .scrub-btn{padding:2px 6px;font-size:9.5px;}
 }
 
-/* Extended #simInfoPanel Q-Watch pill & drawer */
-.sim-q-pill{pointer-events:auto;margin-top:3px;font-family:var(--mono);font-size:10px;padding:1px 7px;border:1px solid var(--border);border-radius:10px;background:rgba(14,16,20,.78);color:var(--text3);cursor:pointer;line-height:1.5;}
-.sim-q-pill.has-q{color:#c6adf5;border-color:rgba(198,173,245,.45);}
-.sim-q-pill.open,.sim-q-pill:hover{border-color:var(--accent);color:var(--text);}
-.sim-q-watch{pointer-events:auto;margin-top:4px;background:rgba(14,16,20,.88);border:1px solid var(--border);border-radius:6px;padding:5px 8px;min-width:130px;max-width:210px;max-height:160px;overflow-y:auto;line-height:1.45;box-shadow:0 4px 12px rgba(0,0,0,.35);}
-.sim-q-row{display:flex;justify-content:space-between;gap:10px;font-size:10px;color:var(--text2);padding:1px 2px;border-radius:3px;}
+/* Status during a run: one card with fixed rows, so nothing moves while it plays. */
+.sim-panel{position:absolute;top:44px;left:10px;z-index:4;width:236px;max-width:calc(100% - 20px);padding:6px 9px 7px;border:1px solid rgba(255,255,255,.14);border-radius:6px;background:rgba(20,22,26,.86);color:#d9dde2;font-family:var(--mono);font-size:11px;line-height:1.35;font-variant-numeric:tabular-nums;pointer-events:none;box-sizing:border-box;}
+.sim-panel:has(.sp-sum){width:auto;}
+.sp-head{display:flex;align-items:center;gap:8px;}
+.sp-tool{font-weight:600;color:#fff;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sp-sum{white-space:nowrap;}
+.sp-toggle{pointer-events:auto;min-width:0;min-height:0;margin:-2px -4px -2px 0;padding:2px 6px;border:0;border-radius:4px;background:none;color:#aeb4bc;font-size:11px;line-height:1.3;cursor:pointer;}
+@media(pointer:coarse){.sp-toggle{padding:6px 12px;margin:-6px -8px -6px 0;font-size:13px;}}
+.sp-toggle:hover{background:rgba(255,255,255,.12);color:#fff;}
+.sp-row{display:flex;gap:8px;margin-top:3px;}
+.sp-k{flex:0 0 52px;color:#8f969f;white-space:nowrap;}
+.sp-v{flex:1;min-width:0;}
+.sp-main{display:flex;gap:12px;margin-top:5px;font-size:14px;color:#fff;pointer-events:auto;}
+.sp-block .sp-v{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sp-block b{color:#fff;font-weight:600;}
+.sp-chips{display:flex;flex-wrap:wrap;gap:4px;margin:5px 0 6px;}
+.sp-m{padding:0 5px;border:1px solid rgba(255,255,255,.16);border-radius:3px;color:#8f969f;}
+.sp-m.on{border-color:#5dcaa5;color:#7fe3c0;}
+.sp-m.on.cool{border-color:#4a9eff;color:#8cc2ff;}
+.sim-rc-badge.on{color:#8cc2ff;font-weight:600;}
+.sim-trans{color:#8cc2ff;}
+
+/* Tools missing after an import (web/import-tools.js) */
+.import-tools{display:flex;flex-direction:column;gap:8px;}
+.import-tool{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 10px;align-items:center;padding-bottom:8px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:11px;color:var(--text);}
+.import-tool-name{grid-column:1/-1;font-weight:600;overflow-wrap:anywhere;}
+.import-tool-num{display:flex;align-items:center;gap:5px;color:var(--text2);white-space:nowrap;}
+.import-tool-num input{width:58px;}
+
+/* Q parameters in the status card */
+.sim-q-watch{pointer-events:auto;margin-top:6px;padding-top:5px;border-top:1px solid rgba(255,255,255,.14);max-height:160px;overflow-y:auto;line-height:1.45;}
+.sim-q-row{display:flex;justify-content:space-between;gap:10px;color:#d9dde2;padding:1px 2px;border-radius:3px;}
 .sim-q-row.changed{background:rgba(20,184,166,.16);color:#5eead4;}
 .sim-q-k{color:#c6adf5;font-weight:500;}
 .sim-q-row.changed .sim-q-k{color:#5eead4;}
 .sim-q-v{font-variant-numeric:tabular-nums;text-align:right;}
-.sim-q-empty{font-size:10px;color:var(--text3);font-style:italic;}
-html[data-theme="light"] .sim-q-pill{background:rgba(255,255,255,.92);color:#3d4146;border-color:#9a9ea5;}
-html[data-theme="light"] .sim-q-pill.has-q{color:#6d28d9;border-color:rgba(109,40,217,.45);}
-html[data-theme="light"] .sim-q-watch{background:rgba(255,255,255,.95);border-color:#9a9ea5;color:#15171a;box-shadow:0 2px 10px rgba(0,0,0,.16);}
-html[data-theme="light"] .sim-q-row{color:#1f2328;}
-html[data-theme="light"] .sim-q-k{color:#6d28d9;}
-html[data-theme="light"] .sim-q-row.changed{background:rgba(15,118,110,.14);color:#0f5132;}
-html[data-theme="light"] .sim-q-row.changed .sim-q-k{color:#0f5132;}
-html[data-theme="light"] .sim-q-empty{color:#50545a;}
 
 /* ── M3: Interactive 2D CAD/CAM XY toolpath view ── */
 #view2d canvas{display:block;width:100%;height:100%;}

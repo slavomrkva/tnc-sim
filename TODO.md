@@ -6,15 +6,12 @@
 
 ## Open work
 
-- **Owner requests 2026-12-21 (not started, nothing designed yet).**
-  - A: Redo the simulation status shown during a run (active M functions,
-    active datum, active lines): make it clearer and tidier.
-  - B: The drag / zoom / pan icons at the bottom right of the 3D view make
-    no sense; rework or replace them.
-  - C: Import compatibility. Find out which problems real programs from a
-    TNC 640 cause on import and make them load. Owner's idea: ignore
-    `CALL PGM` and unsupported cycles with a warning instead of an error,
-    and decide what else can be ignored the same way.
+- **Owner requests 2026-12-21 (implemented 2026-12-23, not released, awaiting
+  acceptance; web only).** A: status card during a run; B: new mouse/touch icons
+  at the bottom right of the 3D view; C: programs of a real TNC 640 load
+  (NOTES rule 28). Tested only with programs written from the manuals: try some
+  real `.H` files. Known gaps: INCH programs, tool axis X/Y, arcs outside the
+  XY plane, `PATTERN DEF` and `CONTOUR DEF` are not simulated.
 
 - **C67 / GitHub #50 — Better edge visibility (shipped in v1.015, issue
   closed; phone check pending).** Request: black edges for better contrast.
@@ -101,7 +98,10 @@
     `web/i18n-cycles-de.js`),
     contour train Cycles 14, 25, 270 and contour pocket Cycles 20 to 24
     (the same files as 232 and 233),
-    `loadProgramText()` shared by Import and the share link (`editor-core`).
+    `loadProgramText()` shared by Import and the share link (`editor-core`),
+    import compatibility (new `core/import-compat.js`; dialog
+    `web/import-tools.js`), status card and view hint (`sim-controls`,
+    `measure-tool`, `modalM` in `parser-engine`).
     The share link itself (`web/share-link.js`, M10) is web-only and hidden in
     Capacitor, where `localhost` links would be useless; the app has no
     opening of links (deep links for `https://tncsim.org/#p=...`) yet.

@@ -1452,3 +1452,16 @@ History through v0.845 is preserved in
 - Not checked: a real phone (only a 375 px window in desktop Chromium), a real
   TNC 640, and the German cycle names against a German manual. Android port
   pending.
+- Owner requests 2026-12-21. New `core/import-compat.js`: `adaptProgram()`
+  rewrites or empties rows before validation and parsing, `softenCompatProblems()`
+  turns errors that only follow from a skipped block into warnings. `TOOL CALL`
+  without a number keeps tool, spindle, coolant and RL/RR (`SPEED_CALL`). The Q
+  evaluator knows SQ, NEG, SGN, LN, LOG, EXP, PI, `^`, DIV, LEN and ANG.
+  `PROGRAM_LINE_LIMIT` is 20000 (19000 blocks: validation and parsing about
+  0.25 s each). Tool names up to 32 characters, T up to 32767. Import decodes
+  UTF-8, UTF-16 with BOM and Windows-1252. `web/import-tools.js` offers missing
+  tools. Segments carry `modalM` for the status card; `viewHintHtml()` is the
+  only source of the 3D hint. `highlightActiveLine()` gives the gutter the scroll
+  position the text really has (it ran up to a row ahead). `#blockCount` and
+  `#stepBackBtn` are hidden by CSS (owner's choice). Run to cursor and F4 removed.
+  `endSimulationForNewProgram()` rewinds when the editor gets another program. Cache v139.

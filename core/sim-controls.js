@@ -1,9 +1,22 @@
 // sim-controls — web reference; Android port of the October 2026 audit fixes is pending.
 
 var _simSeeking = false;
-var _qWatchOpen = false;
+var _simPanelOpen = null; // null: not read from the storage yet; one row by default
+
+function _simPanelIsOpen(){
+  if(_simPanelOpen === null){
+    var saved = null;
+    try{ saved = localStorage.getItem('tncSimStatusPanel'); }catch(e){}
+    _simPanelOpen = saved === 'open';
+  }
+  return _simPanelOpen;
+}
+function toggleSimPanel(){
+  _simPanelOpen = !_simPanelIsOpen();
+  try{ localStorage.setItem('tncSimStatusPanel', _simPanelOpen ? 'open' : 'closed'); }catch(e){}
+  updateSimInfoPanel();
+}
 var _bpConsumedBlockIndex = -1;
-var _runToBlockNo = null;
 var _simCumTime = null;
 var _simCumSubRef = null;
 var _scrubRaf = 0;
@@ -93,11 +106,6 @@ function simCuttingData(tool, spS, feed){
   var vc = (dEff > 0 && spS > 0) ? (Math.PI * dEff * spS) / 1000 : null;
   var fz = (tool && tool.CUT > 0 && spS > 0 && feed > 0) ? (feed / (spS * tool.CUT)) : null;
   return { dEff: dEff, vc: vc, fz: fz };
-}
-
-function toggleQWatch(){
-  _qWatchOpen = !_qWatchOpen;
-  updateSimInfoPanel();
 }
 
 function updateScrubberUI(){
@@ -225,73 +233,94 @@ function updateSimInfoPanel(){
   var dl = (sm && sm.dlPgm !== undefined) ? (sm.dlPgm||0) : (tool ? (tool._dlOverride !== undefined ? tool._dlOverride : (tool.DL||0)) : 0);
   var dr = (sm && sm.drPgm !== undefined) ? (sm.drPgm||0) : (tool ? (tool._drOverride !== undefined ? tool._drOverride : (tool.DR||0)) : 0);
 
-  var lines = [];
-  lines.push('<span style="color:var(--text3);">'+tName+'</span>');
-  lines.push('<span style="color:var(--text3);">DL '+(dl>=0?'+':'')+dl.toFixed(3)+'  DR '+(dr>=0?'+':'')+dr.toFixed(3)+'</span>');
-  var rcColor = (rcActive === 'RL' || rcActive === 'RR') ? '#4a9eff' : 'var(--text3)';
-  var feedStr = (feed > 0 ? 'F '+Math.round(feed) : (spOn && sm && sm.rapid ? 'FMAX' : 'F 0'));
-  lines.push('<span style="color:var(--text3);">'+feedStr+'</span>  <span class="sim-rc-badge" style="color:'+rcColor+';font-weight:'+(rcActive!=='R0'?'600':'400')+';">'+rcActive+'</span>');
-  lines.push('<span style="color:'+(spOn?'var(--text2)':'var(--text3)')+';">S '+(spOn ? spS : 0)+'</span>');
-  var spStr = spOn ? '<span style="color:#5dcaa5;">'+(spDir<0?'M4':'M3')+' ●</span>' : '<span style="color:var(--text3);">M5 ○</span>';
-  var coStr = coOn ? '<span style="color:#4a9eff;">M8 ●</span>' : '<span style="color:var(--text3);">M9 ○</span>';
-  lines.push(spStr+'  '+coStr);
-
-  // Cutting data (vc & fz) during active feed cutting
-  if(spOn && spS > 0 && feed > 0 && sm && !sm.rapid && !sm.isMseg){
-    var cutData = simCuttingData(tool, spS, feed);
+  var esc = toolEsc, dash = '\u2014';
+  function row(label, value, cls, title){
+    return '<div class="sp-row' + (cls ? ' ' + cls : '') + '"' + (title ? ' title="' + esc(title) + '"' : '') + '><span class="sp-k">' + esc(label) + '</span><span class="sp-v">' + value + '</span></div>';
+  }
+  var signed = function(v){ return (v >= 0 ? '+' : '') + v.toFixed(3); };
+  var feedStr = feed > 0 ? 'F' + Math.round(feed) : (sm && sm.rapid && !sm.isMseg ? 'FMAX' : 'F0');
+  var speedStr = 'S' + (spOn ? spS : 0);
+  var rcHtml = '<span class="sim-rc-badge' + (rcActive !== 'R0' ? ' on' : '') + '">' + rcActive + '</span>';
+  var open = _simPanelIsOpen();
+  var toggle = '<button type="button" class="sp-toggle" onclick="event.stopPropagation();toggleSimPanel()" onpointerdown="event.stopPropagation()" aria-expanded="' + open + '" title="' +
+    esc(open ? _simTr('sim.panelClose', 'Show less') : _simTr('sim.panelOpen', 'Show all status values')) + '">' + (open ? '\u25BE' : '\u25B8') + '</button>';
+  var html;
+  if(!open){
+    html = '<div class="sp-head"><span class="sp-tool">T' + esc(tool ? tool.T : tNum) + '</span><span class="sp-sum">' + speedStr + ' ' + feedStr + '</span>' + rcHtml + toggle + '</div>';
+  } else {
+    // Q parameters, listed at the end of the card
+    var qSnaps = (prog && prog.qSnapshots) ? prog.qSnapshots : null;
+    var qId = (sm && sm.qSnapId) ? sm.qSnapId : 0;
+    var qObj = (qSnaps && qId > 0 && qId < qSnaps.length) ? qSnaps[qId] : null;
+    var prevQObj = (qSnaps && qId > 1 && qId - 1 < qSnaps.length) ? qSnaps[qId - 1] : null;
+    var qKeys = qObj ? Object.keys(qObj).sort(function(a, b){ return Number(a) - Number(b); }) : [];
+    // Cutting speed and feed per tooth only as a tooltip: rarely needed while it runs.
     var cutParts = [];
-    if(cutData.vc !== null && isFinite(cutData.vc)){
-      cutParts.push('vc ' + cutData.vc.toFixed(1) + ' m/min');
+    if(spOn && spS > 0 && feed > 0){
+      var cutData = simCuttingData(tool, spS, feed);
+      if(cutData.vc !== null && isFinite(cutData.vc)) cutParts.push('vc ' + cutData.vc.toFixed(1) + ' m/min');
+      if(cutData.fz !== null && isFinite(cutData.fz)) cutParts.push('fz ' + cutData.fz.toFixed(3) + ' ' + _simTr('sim.mmPerTooth', 'mm/tooth'));
     }
-    if(cutData.fz !== null && isFinite(cutData.fz)){
-      cutParts.push('fz ' + cutData.fz.toFixed(3) + ' ' + _simTr('sim.mmPerTooth', 'mm/tooth'));
-    }
-    if(cutParts.length){
-      lines.push('<span class="sim-cut-data" style="color:var(--text2);">' + toolEsc(cutParts.join('  ')) + '</span>');
-    }
-  }
+    html = '<div class="sp-head"><span class="sp-tool">' + tName + '</span>' + toggle + '</div>';
+    html += '<div class="sp-main"' + (cutParts.length ? ' title="' + esc(cutParts.join('  ')) + '"' : '') + '><span>' + speedStr + '</span><span>' + feedStr + '</span>' + rcHtml + '</div>';
 
-  // Modal state: LBL, active CYCL, and CC pole
-  var modalParts = ['LBL ' + (currentLBL !== null ? currentLBL : '—')];
-  var cycType = (sm && sm.cycleType) ? sm.cycleType : 0;
-  if(cycType > 0) modalParts.push('CYCL ' + cycType);
-  var cc = (sm && sm.cc) ? sm.cc : null;
-  if(cc && typeof cc.x === 'number' && typeof cc.y === 'number'){
-    var _fmtCC = function(v){ return (Math.round(v * 1000) / 1000).toString(); };
-    modalParts.push('CC X' + _fmtCC(cc.x) + ' Y' + _fmtCC(cc.y));
-  }
-  lines.push('<span style="color:var(--text3);">' + toolEsc(modalParts.join('  ')) + '</span>');
-  var transText = simTransformText(sm && sm.trans);
-  if(transText) lines.push('<span class="sim-trans" style="color:#4a9eff;">' + toolEsc(transText) + '</span>');
+    // Active M functions: spindle and coolant always, then the other modal ones
+    // and those of the current block.
+    // Outside a subprogram srcLine is exact; a corner arc has the originLine of
+    // the block before it.
+    var line = sm ? sm.srcLine : -1;
+    if(line >= 0 && typeof sm.originLine === 'number' && typeof _programRows === 'function' &&
+      /^\s*(?:\d+\s+)?CALL\s+LBL/i.test(_programRows().rows[line] || '')) line = sm.originLine;
+    var blockText = line >= 0 && typeof _programRows === 'function' ? String(_programRows().rows[line] || '').replace(/;.*$/, '').replace(/^\s*\d+\s+(?=[A-Za-z*\/])/, '').trim() : '';
+    var chips = ['<span class="sp-m' + (spOn ? ' on' : '') + '" title="' + esc(spOn ? _simTr('sim.spindleOn', 'Spindle on') : _simTr('sim.spindleOff', 'Spindle stopped')) + '">' + (spOn ? (spDir < 0 ? 'M4' : 'M3') : 'M5') + '</span>',
+      '<span class="sp-m' + (coOn ? ' on cool' : '') + '" title="' + esc(coOn ? _simTr('sim.coolantOn', 'Coolant on') : _simTr('sim.coolantOff', 'Coolant off')) + '">' + (coOn ? 'M8' : 'M9') + '</span>'];
+    var more = (sm && sm.modalM ? sm.modalM : []).concat(blockText.toUpperCase().match(/\bM\d+\b/g) || []);
+    more.filter(function(c, i){ return more.indexOf(c) === i && !/^M(?:3|4|5|7|8|9|13|14)$/.test(c); })
+      .forEach(function(c){ chips.push('<span class="sp-m on">' + c + '</span>'); });
+    html += '<div class="sp-chips">' + chips.join('') + '</div>';
 
-  // Interactive Q-Watch pill + expandable readout
-  var qSnaps = (prog && prog.qSnapshots) ? prog.qSnapshots : null;
-  var qId = (sm && sm.qSnapId) ? sm.qSnapId : 0;
-  var qObj = (qSnaps && qId > 0 && qId < qSnaps.length) ? qSnaps[qId] : null;
-  var prevQObj = (qSnaps && qId > 1 && qId - 1 < qSnaps.length) ? qSnaps[qId - 1] : null;
-  var qKeys = qObj ? Object.keys(qObj).sort(function(a, b){ return Number(a) - Number(b); }) : [];
-  var qPill = '<button type="button" class="sim-q-pill' + (_qWatchOpen ? ' open' : '') + (qKeys.length ? ' has-q' : '') + '" onclick="event.stopPropagation();toggleQWatch()" onpointerdown="event.stopPropagation()" aria-expanded="' + (_qWatchOpen ? 'true' : 'false') + '" title="' + toolEsc(_simTr('sim.qWatchTitle', 'Inspect active Q parameters')) + '">Q' + (qKeys.length ? ' (' + qKeys.length + ')' : '') + ' ' + (_qWatchOpen ? '▾' : '▸') + '</button>';
-  var qHtml = qPill;
-  if(_qWatchOpen){
-    var qRows = '';
-    if(!qKeys.length){
-      qRows = '<div class="sim-q-empty">' + toolEsc(_simTr('sim.qWatchEmpty', 'No Q parameters assigned')) + '</div>';
-    } else {
-      for(var qi = 0; qi < qKeys.length; qi++){
-        var qk = qKeys[qi];
+    // Block being executed; inside a subprogram the block itself, not its call.
+    var blockNo = line >= 0 && typeof getBlockNoAtLine === 'function' ? getBlockNoAtLine(line) : -1;
+    html += row(_simTr('sim.block', 'Block'), (blockNo >= 0 ? '<b>' + blockNo + '</b> ' : '') + (blockText ? esc(blockText) : dash), 'sp-block', blockText);
+
+    // Rows below the block exist only while they say something, so the fixed
+    // part above never moves.
+    var transText = simTransformText(sm && sm.trans);
+    if(transText) html += row(_simTr('sim.datum', 'Datum'), '<span class="sim-trans">' + esc(transText.replace(/^TRANS /, '')) + '</span>');
+    if(dl || dr) html += row('DL / DR', signed(dl) + ' ' + signed(dr));
+    var label = line >= 0 && typeof getLblAtLine === 'function' ? getLblAtLine(line) : null;
+    if(label === null) label = currentLBL;
+    if(label !== null && label !== undefined) html += row('LBL', esc(String(label).replace(/"/g, '')));
+    if(sm && sm.cycleType > 0) html += row('CYCL', '<span title="CYCL ' + sm.cycleType + '">' + sm.cycleType + '</span>');
+    var cc = (sm && sm.cc) ? sm.cc : null;
+    if(cc && typeof cc.x === 'number' && typeof cc.y === 'number' && /^(?:CC?|I?CP|LP)(?= )/i.test(blockText)){
+      var fmtCC = function(v){ return (Math.round(v * 1000) / 1000).toString(); };
+      html += row('CC', 'X' + fmtCC(cc.x) + ' Y' + fmtCC(cc.y));
+    }
+
+    if(qKeys.length){
+      var qRows = '';
+      qKeys.forEach(function(qk){
         var qv = qObj[qk];
         var qvStr = (typeof qNumberText === 'function' && typeof qv === 'number') ? qNumberText(qv) : String(qv);
-        var changed = (qId > 0) && (!prevQObj || prevQObj[qk] !== qv);
-        qRows += '<div class="sim-q-row' + (changed ? ' changed' : '') + '"><span class="sim-q-k">Q' + toolEsc(qk) + '</span><span class="sim-q-v">' + toolEsc(qvStr) + '</span></div>';
-      }
+        var changed = qId > 0 && (!prevQObj || prevQObj[qk] !== qv);
+        qRows += '<div class="sim-q-row' + (changed ? ' changed' : '') + '"><span class="sim-q-k">' + esc(typeof qParameterName === 'function' ? qParameterName(qk) : 'Q' + qk) + '</span><span class="sim-q-v">' + esc(qvStr) + '</span></div>';
+      });
+      html += '<div class="sim-q-watch" onpointerdown="event.stopPropagation()" onmousedown="event.stopPropagation()">' + qRows + '</div>';
     }
-    qHtml += '<div class="sim-q-watch" onpointerdown="event.stopPropagation()" onmousedown="event.stopPropagation()">' + qRows + '</div>';
   }
-  lines.push(qHtml);
-
-  var html = lines.join('<br>');
-  if(el._simHtml!==html){ el.innerHTML = html; el._simHtml = html; }
+  if(el._simHtml!==html){
+    // A rebuilt list must not jump back to its top while the user reads it.
+    var list = el.querySelector ? el.querySelector('.sim-q-watch') : null, scrolled = list ? list.scrollTop : 0;
+    el.innerHTML = html; el._simHtml = html;
+    if(scrolled && (list = el.querySelector('.sim-q-watch'))) list.scrollTop = scrolled;
+  }
   el.style.display = '';
+}
+
+// Summary for the Problems panel (core/editor-core.js) when import-compat skipped blocks.
+function ignoredFunctionsText(){
+  return _simTr('sim.ignoredFunctions', 'The program contains unsupported functions; they are ignored.');
 }
 
 function clearSimInfoPanel(){
@@ -305,16 +334,16 @@ function clearSimInfoPanel(){
 function _matchedBreakBlockNo(sm){
   if(!sm || !(sm.blockIndex > 0) || sm.blockIndex === _bpConsumedBlockIndex) return -1;
   var hasBps = (typeof _breakpoints !== 'undefined' && _breakpoints && _breakpoints.size > 0);
-  if(!hasBps && _runToBlockNo === null) return -1;
+  if(!hasBps) return -1;
   if(typeof getBlockNoAtLine !== 'function') return -1;
   var origLine = (typeof sm.originLine === 'number') ? sm.originLine : sm.srcLine;
   var bnoOrig = getBlockNoAtLine(origLine);
-  if(bnoOrig >= 0 && ((hasBps && _breakpoints.has(bnoOrig)) || (_runToBlockNo !== null && _runToBlockNo === bnoOrig))){
+  if(bnoOrig >= 0 && _breakpoints.has(bnoOrig)){
     return bnoOrig;
   }
   if(sm.srcLine !== origLine){
     var bnoSrc = getBlockNoAtLine(sm.srcLine);
-    if(bnoSrc >= 0 && ((hasBps && _breakpoints.has(bnoSrc)) || (_runToBlockNo !== null && _runToBlockNo === bnoSrc))){
+    if(bnoSrc >= 0 && _breakpoints.has(bnoSrc)){
       return bnoSrc;
     }
   }
@@ -328,15 +357,9 @@ function _shouldBreakAtSeg(sm){
 function _pauseAtBreakpoint(sm){
   var bno = _matchedBreakBlockNo(sm);
   if(bno < 0 && typeof getBlockNoAtLine === 'function') bno = getBlockNoAtLine(sm.srcLine);
-  var isUserBp = (typeof _breakpoints !== 'undefined' && _breakpoints && _breakpoints.has(bno));
-  var wasRunTo = (_runToBlockNo !== null && _runToBlockNo === bno && !isUserBp);
-  _runToBlockNo = null;
   _bpConsumedBlockIndex = sm.blockIndex;
   mode = 'paused';
-  var prefix = wasRunTo
-    ? _simTr('sim.pausedAtBlock', 'Paused at block')
-    : _simTr('sim.pausedAtBp', 'Paused at breakpoint');
-  updateStatus(prefix + ' B' + bno, false);
+  updateStatus(_simTr('sim.pausedAtBp', 'Paused at breakpoint') + ' B' + bno, false);
   if(typeof VX !== 'undefined' && VX && VX.dirty && typeof vxRebuildMesh === 'function') vxRebuildMesh();
 }
 
@@ -384,7 +407,6 @@ function seekToBlock(targetBlockIdx){
 
   if(typeof _advanceCarry !== 'undefined') _advanceCarry = 0;
   subProgress = 0;
-  _runToBlockNo = null;
   _bpConsumedBlockIndex = -1;
 
   var prevTool = currentToolNum;
@@ -539,63 +561,6 @@ function onScrubBlock(val, immediate){
   }
 }
 
-function onRunToCursor(){
-  if(typeof cancelRefine === 'function') cancelRefine();
-  if(typeof _isMTab === 'function' && _isMTab()) mtabSwitch('view');
-  if(dirty || !prog){
-    if(!_validateSimStart()) return;
-    ensurePrepared();
-  }
-  if(!sub || !sub.length) return;
-  var caretLine = (typeof _caretLineIdx === 'function') ? _caretLineIdx() : (typeof _selectedLine === 'number' ? _selectedLine : 0);
-  if(caretLine < 0) caretLine = 0;
-  var caretBlockNo = (typeof getBlockNoAtLine === 'function') ? getBlockNoAtLine(caretLine) : -1;
-  var targetBlockNo = -1;
-  var _segHasBlockNo = function(seg, bno){
-    if(typeof getBlockNoAtLine !== 'function') return false;
-    var orig = (typeof seg.originLine === 'number') ? seg.originLine : seg.srcLine;
-    return getBlockNoAtLine(orig) === bno || getBlockNoAtLine(seg.srcLine) === bno;
-  };
-  for(var i = 0; i < sub.length; i++){
-    if(sub[i].blockIndex > 0 && _segHasBlockNo(sub[i], caretBlockNo)){
-      targetBlockNo = caretBlockNo;
-      break;
-    }
-  }
-  if(targetBlockNo < 0){
-    // Cursor is on a non-motion line (e.g. Q assignment, CYCL DEF, comment):
-    // target the next executable block at or after the cursor line.
-    for(var j = 0; j < sub.length; j++){
-      var jLine = (typeof sub[j].originLine === 'number') ? sub[j].originLine : sub[j].srcLine;
-      if(sub[j].blockIndex > 0 && jLine >= caretLine){
-        targetBlockNo = (typeof getBlockNoAtLine === 'function') ? getBlockNoAtLine(jLine) : -1;
-        break;
-      }
-    }
-  }
-  if(targetBlockNo < 0){
-    updateStatus(_simTr('sim.noExecBlock', 'No executable block at or after cursor'), false);
-    return;
-  }
-  // If we are already at/past targetBlockNo (no remaining segment hits it), rewind first.
-  var foundAhead = false;
-  if(mode !== 'done' && subIndex < sub.length){
-    for(var m = subIndex; m < sub.length; m++){
-      if(sub[m].blockIndex > 0 && sub[m].blockIndex !== _bpConsumedBlockIndex && _segHasBlockNo(sub[m], targetBlockNo)){
-        foundAhead = true;
-        break;
-      }
-    }
-  }
-  if(!foundAhead){
-    resetState();
-    vxReset();
-  }
-  _runToBlockNo = targetBlockNo;
-  mode = 'running';
-  updateStatus(_simTr('sim.runningTo', 'Running to') + ' B' + targetBlockNo + '…', true);
-}
-
 function loop(){
   requestAnimationFrame(loop);
   if(!THREE_OK || !renderer) return;
@@ -629,7 +594,11 @@ function loop(){
   render3dFrame();
 }
 
-function ensurePrepared(){ if(dirty || !prog){ prepare(); } }
+function ensurePrepared(){
+  if(dirty || !prog) prepare();
+  var stale = typeof document !== 'undefined' && document.getElementById ? document.getElementById('staleSimWarning') : null;
+  if(stale && stale.style) stale.style.display = 'none';
+}
 
 function onRun(){
   if(typeof cancelRefine==='function') cancelRefine();
@@ -673,7 +642,6 @@ function setQuality(q){
 
 function onStop(){
   if(typeof _advanceCarry!=='undefined') _advanceCarry = 0; // no leftover frame time after a stop
-  _runToBlockNo = null;
   if(mode==='running'||mode==='stepping'){
     mode='idle';
     updateStatus('Stopped', false);
@@ -689,10 +657,23 @@ function onStop(){
 }
 
 function onReset(){
-  _runToBlockNo = null;
   ensurePrepared();
+  _rewindSimulation();
+  // The editor goes back to the first block too.
+  codeEl.scrollTop = 0;
+  if(typeof lineNums!=='undefined' && typeof syncScrollToLineNums==='function') syncScrollToLineNums();
+}
+
+function _rewindSimulation(){
+  _scrubPendingBlock = null; // a seek waiting for the next frame would undo this
   resetState();
   vxReset();
   draw2dFull(false);
   updateScrubberUI();
+}
+
+// The editor holds another program now: a run of the old one must not go on over
+// its rows. Rewinds only; the new program is parsed by Run or Step.
+function endSimulationForNewProgram(){
+  if(prog && (mode !== 'idle' || subIndex > 0 || subProgress > 0)) _rewindSimulation();
 }

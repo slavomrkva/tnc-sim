@@ -206,7 +206,9 @@ function inspectQExpr(expr, qVars){
     TAN:function(v){return Math.tan(v*Math.PI/180);},
     ASIN:function(v){return Math.asin(v)*180/Math.PI;},
     ACOS:function(v){return Math.acos(v)*180/Math.PI;},
-    ATAN:function(v){return Math.atan(v)*180/Math.PI;}};
+    ATAN:function(v){return Math.atan(v)*180/Math.PI;},
+    SQ:function(v){return v*v;}, NEG:function(v){return -v;}, SGN:function(v){return v<0?-1:v>0?1:0;},
+    LN:Math.log, LOG:function(v){return Math.log(v)/Math.LN10;}, EXP:Math.exp};
   function fail(msg){throw new Error(msg||'Malformed Q expression');}
   function space(){while(/\s/.test(expr.charAt(at)) && at<expr.length) at++;}
   function finite(v){if(!isFinite(v)) fail('Q expression does not produce a finite number'); return v;}
@@ -224,17 +226,31 @@ function inspectQExpr(expr, qVars){
       at+=m[0].length; v=Number(m[0]);
     } else if((m=expr.slice(at).match(/^[A-Z_]+/i))){
       at+=m[0].length;
+      if(m[0].toUpperCase()==='PI'){ depth--; return Math.PI; }
       var fn=functions[m[0].toUpperCase()];
       if(!Object.prototype.hasOwnProperty.call(functions,m[0].toUpperCase())) fail('Unsupported token "'+m[0]+'" in Q expression');
-      space(); if(expr.charAt(at++)!=='(') fail();
-      v=sum(); space(); if(expr.charAt(at++)!==')') fail(); v=fn(v);
+      // The operand needs no parentheses: SIN 45, SQRT Q2 (KT pp. 292-295).
+      v=fn(primary());
     } else fail();
     depth--; return finite(v);
   }
-  function product(){
+  function power(){ // concatenated powers are evaluated from right to left (KT p. 292)
     var v=primary(); space();
-    while(expr.charAt(at)==='*'||expr.charAt(at)==='/'){
-      var op=expr.charAt(at++), rhs=primary(); v=finite(op==='*'?v*rhs:v/rhs); space();
+    if(expr.charAt(at)!=='^') return v;
+    at++;
+    if(++depth>64) fail('Q expression nesting exceeds 64 levels');
+    v=finite(Math.pow(v,power())); depth--; space();
+    return v;
+  }
+  function word(name){ // operators in words: FN 4 DIV, FN 8 LEN, FN 13 ANG
+    if(expr.slice(at,at+3).toUpperCase()!==name||/[A-Z]/i.test(expr.charAt(at+3))) return false;
+    at+=3; return true;
+  }
+  function product(){
+    var v=power(); space();
+    while(expr.charAt(at)==='*'||expr.charAt(at)==='/'||word('DIV')){
+      var multiply=expr.charAt(at)==='*'; if(/[*\/]/.test(expr.charAt(at))) at++;
+      var rhs=power(); v=finite(multiply?v*rhs:v/rhs); space();
     }
     return v;
   }
@@ -245,7 +261,13 @@ function inspectQExpr(expr, qVars){
     }
     return v;
   }
-  try {var value=sum(); space(); if(at!==expr.length) fail(); return {ok:true,value:value};}
+  function formula(){
+    var v=sum(); space();
+    if(word('LEN')) v=Math.hypot(v,sum());
+    else if(word('ANG')){ v=Math.atan2(v,sum())*180/Math.PI; if(v<0) v+=360; }
+    space(); return v;
+  }
+  try {var value=formula(); space(); if(at!==expr.length) fail(); return {ok:true,value:value};}
   catch(e){return {ok:false,msg:e.message};}
 }
 
@@ -364,6 +386,15 @@ function mirroredSide(side){
 // of the shift before 7.2 is read. Returns null for any other block, else
 // {open, next, issues}: next is the new transform, missing in a faulty row.
 function readTransformRow(u,open,current){
+  // TRANS DATUM (KT p. 407) is Cycle 7 in one block.
+  var trans=u.match(/^TRANS DATUM (AXIS|RESET)(?:\s+(.*))?$/);
+  if(trans){
+    if(trans[1]==='RESET') return {cycle:7,open:null,issues:[],next:redefineTransform(current,'shift',{x:0,y:0,z:0})};
+    var opened=readTransformRow('CYCL DEF 7.0',null,current).open, shifted=readTransformRow('CYCL DEF 7.1 '+(trans[2]||''),opened,current);
+    shifted.open=null;
+    shifted.issues=shifted.issues.filter(function(issue){ return !/one axis per sub-block/.test(issue.msg); });
+    return shifted;
+  }
   var head=u.match(/^CYCL DEF (7|8|10)(?:\.(\d+))?(?:\s+(.*))?$/);
   if(!head) return null;
   var cycle=parseInt(head[1],10), sub=head[2]===undefined?-1:parseInt(head[2],10), rest=head[3]||'';
@@ -1031,6 +1062,7 @@ function patternPoint(cy,index){
 }
 
 var PROGRAM_SEGMENT_LIMIT=100000;
+var PROGRAM_LINE_LIMIT=20000;
 function programBudgetError(line,msg){
   var e=new Error(msg||'Program exceeds the '+PROGRAM_SEGMENT_LIMIT+' segment/iteration budget — reduce cycle passes or split the program');
   e.programBudget=true; e.srcLine=line||0; return e;
@@ -1041,7 +1073,11 @@ function checkProgramSegmentCapacity(count,line){
 }
 
 function parseProgram(code){
-  try {return parseProgramBounded(code);}
+  try {
+    var result=parseProgramBounded(code);
+    if(result.compat) result.problems=softenCompatProblems(result.problems,result.compat);
+    return result;
+  }
   catch(e){
     if(!e.programBudget) throw e;
     var p={line:e.srcLine,sev:'err',msg:e.message};
@@ -1154,6 +1190,12 @@ function effectiveCompRadius(tool, drPgm){
   return (tool.R || 0) + (tool.DR || 0) + (drPgm || 0);
 }
 
+// TOOL CALL without a number or name, for example TOOL CALL S5000 or TOOL CALL DL+0.1.
+var SPEED_CALL=/^TOOL CALL(?: Z)?(?: (?:S|F|DL|DR)[+-]?\d+(?:\.\d*)?)+$/;
+function speedCallText(u,toolNum){
+  return u.replace(/^TOOL CALL(?: Z)?/,'TOOL CALL '+toolNum+' Z');
+}
+
 // Parser tests and lightweight embeds can load this module without the full
 // Tool Table UI module, so keep a small compatibility resolver here.
 function resolveParserToolCall(n){
@@ -1167,7 +1209,7 @@ function resolveParserToolCall(n){
 }
 
 // TNC 640 M-function grammar shared by static validation and simulation.
-// The control permits up to four M functions; TNC Sim deliberately exposes
+// A block may hold up to four M functions; the guided editor deliberately exposes
 // two. Parameters belong to the M function that precedes them and therefore
 // stay after the first M token at the end of a positioning block.
 var TNC640_STANDARD_M = {
@@ -1177,6 +1219,10 @@ var TNC640_STANDARD_M = {
   126:1,127:1,128:1,129:1,130:1,134:1,135:1,136:1,137:1,
   138:1,140:1,141:1,143:1,144:1,145:1,148:1,149:1,197:1
 };
+// Modal M functions that exclude each other share a group.
+var MODAL_M_GROUPS = {101:1,102:1,103:2,107:3,108:3,109:4,110:4,111:4,116:5,117:5,118:6,120:7,126:8,127:8,128:9,129:9,
+  136:10,137:10,138:11,144:12,145:12,148:13,149:13,89:14,99:14};
+var MODAL_M_CANCEL = {102:1,108:1,111:1,117:1,127:1,129:1,137:1,145:1,149:1,99:1};
 var TNC640_FULLY_SIMULATED_M = {
   0:1,2:1,3:1,4:1,5:1,7:1,8:1,9:1,13:1,14:1,30:1,89:1,99:1
 };
@@ -1231,8 +1277,8 @@ function analyzeMFunctionTail(tokens, firstToken){
       group.params.push(tok);
     }
   }
-  if(result.groups.length>2)
-    result.issues.push({sev:'err',msg:'Simulator limit: at most two M functions are supported in one block (TNC 640 permits four)'});
+  if(result.groups.length>4)
+    result.issues.push({sev:'err',msg:'At most four M functions are permitted in one block'});
   for(var gi=0;gi<result.groups.length;gi++){
     var g=result.groups[gi];
     var paramIssue=mFunctionParameterIssue(g.code,g.params);
@@ -1356,8 +1402,11 @@ function validateProgram(code, liveEdit){
   // the same whether the program was typed fresh or imported from a machine.
   code = code.replace(/(\d),(\d)/g,'$1.$2');
   code = code.replace(/^[ \t]*\d+[ \t]+/gm, '');
+  // Real programs: equivalent syntax rewritten, unsupported blocks emptied row by row.
+  var compat = typeof adaptProgram==='function' ? adaptProgram(code) : null;
+  if(compat) code = compat.code;
   var lines = code.split('\n');
-  var probs = [];
+  var probs = compat ? compat.notes.slice() : [];
   function rejectUnknownTokens(tokens,start,allowed,line){
     for(var ti=start;ti<tokens.length;ti++){
       var accepted=false;
@@ -1401,7 +1450,7 @@ function validateProgram(code, liveEdit){
       var g=mInfo.groups[gi], n=g.code;
       if((n===89||n===99)&&blockKind!=='positioning')
         probs.push({line:line,sev:'err',msg:'M'+n+' must be programmed at the end of a positioning block'});
-      if((n===89||n===99)&&blockKind==='positioning'&&!hasCycleDef)
+      if((n===89||n===99)&&blockKind==='positioning'&&!hasCycleDef&&!valSkippedCycle)
         probs.push({line:line,sev:'err',msg:'M'+n+' without a defined cycle \u2014 CYCL DEF missing'});
       if((n===91||n===92||n===130)&&blockKind==='standalone')
         probs.push({line:line,sev:'err',msg:'M'+n+' is effective only inside a positioning block'});
@@ -1460,8 +1509,8 @@ function validateProgram(code, liveEdit){
     if(codes.some(function(m){ return /^(?:M0|M2|M5|M6|M30)$/.test(m); }))
       valSpindleOn=false;
   }
-  if(lines.length > 2000)
-    probs.push({line:2000,sev:'err',msg:'Program exceeds 2000 lines ('+lines.length+' lines) \u2014 simulator limit'});
+  if(lines.length > PROGRAM_LINE_LIMIT)
+    probs.push({line:PROGRAM_LINE_LIMIT,sev:'err',msg:'Program exceeds '+PROGRAM_LINE_LIMIT+' lines ('+lines.length+' lines) \u2014 simulator limit'});
 
   var hasBegin=false, hasEnd=false, hasBlk1=false, hasBlk2=false;
   var beginCount=0, endCount=0, seenEnd=false;
@@ -1493,7 +1542,7 @@ function validateProgram(code, liveEdit){
   var blk1Line=-1;
   var activeCycleDef=false;
   var lastCycleLine=-1;
-  var hasCycleDef=false, valModalCycle=false;
+  var hasCycleDef=false, valModalCycle=false, valSkippedCycle=false; // a cycle without a simulation: its calls run nothing
   var pendingCC=true;
   // Same transform state as in parseProgramBounded. valCallCycleNum is the
   // cycle that CYCL CALL runs; Cycles 7, 8, 10 and 247 do not replace it.
@@ -1596,7 +1645,7 @@ function validateProgram(code, liveEdit){
   // Cycles 220 and 221 run the machining cycle at all points when defined.
   function validatePattern(pattern,complete){
     var name='CYCL DEF '+pattern.type;
-    if(!hasCycleDef) probs.push({line:valCycleLine,sev:'err',msg:'No machining cycle defined before '+name});
+    if(!hasCycleDef&&!valSkippedCycle) probs.push({line:valCycleLine,sev:'err',msg:'No machining cycle defined before '+name});
     if(contourCycle(valCallCycleNum)){ // pattern table, cycles manual p. 261
       probs.push({line:valCycleLine,sev:'err',msg:'Cycle '+valCallCycleNum+' '+{21:'PILOT DRILLING',22:'ROUGH-OUT',23:'FLOOR FINISHING',24:'SIDE FINISHING',25:'CONTOUR TRAIN'}[valCallCycleNum]+
         ' cannot be combined with '+name+' (cycles manual p. 261) \u2014 program the contour at its place'});
@@ -1710,7 +1759,7 @@ function validateProgram(code, liveEdit){
   }
 
   var expandedVal = expandLblLines(lines,probs);
-  if(expandedVal.endlessLoop) return probs;
+  if(expandedVal.endlessLoop) return compat?softenCompatProblems(probs,compat):probs;
 
   // RND/CHF is a modifier between two contour moves in the implemented
   // parser.  Orphaned or trailing modifiers used to disappear without any
@@ -1803,6 +1852,10 @@ function validateProgram(code, liveEdit){
       probs.push({line:srcI,sev:'err',msg:_undefQ[1]+' has no value assigned \u2014 coordinate will be ignored'});
     }
 
+    if(compat) u=resolveFeedUnits(u,valSpindleS,valToolNum);
+    // TOOL CALL without a tool changes only the speed, feed or oversize (KT p. 128).
+    var _speedCall=compat&&hasToolCall&&SPEED_CALL.test(u);
+    if(_speedCall) u=speedCallText(u,valToolNum);
     var toks=u.split(/\s+/);
     if(/^(L|C|CR|CT|LP|CP|APPR|DEP|RND|CHF)\b/.test(u)){
       for(var _mfi=1;_mfi<toks.length;_mfi++){
@@ -1914,9 +1967,9 @@ function validateProgram(code, liveEdit){
     } else if(u.indexOf('TOOL CALL')===0){
       if(!/^TOOL CALL \d+/.test(u))
         probs.push({line:srcI,sev:'err',msg:'Faulty block \u2014 expected: TOOL CALL <no.> Z S<rpm>'});
-      if(valRcState==='RL'||valRcState==='RR')
+      if(!_speedCall&&(valRcState==='RL'||valRcState==='RR'))
         probs.push({line:srcI,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 program R0 before TOOL CALL'});
-      if(!/\bS\d+/.test(u))
+      if(!_speedCall&&!/\bS\d+/.test(u))
         probs.push({line:srcI,sev:'warn',msg:'Spindle speed S missing in TOOL CALL'});
       if(/\bS[+-]/.test(u)||/\bS0(?:\D|$)/.test(u))
         probs.push({line:srcI,sev:'err',msg:'TOOL CALL spindle speed S must be a positive number'});
@@ -1924,10 +1977,10 @@ function validateProgram(code, liveEdit){
       if(_toolF&&parseFloat(_toolF[1])<=0) probs.push({line:srcI,sev:'err',msg:'TOOL CALL feed F must be greater than 0'});
       rejectUnknownTokens(toks,3,[/^Z$/, /^S[+-]?\d+(?:\.\d+)?$/, /^F[+-]?\d+(?:\.\d+)?$/, /^DL[+-]?\d+(?:\.\d+)?$/, /^DR[+-]?\d+(?:\.\d+)?$/],srcI);
       hasToolCall=true; toolCallLine=srcI;
-      valSpindleS=0;
+      if(!_speedCall) valSpindleS=0;
       var _valSm=u.match(/\bS(\d+)/); if(_valSm) valSpindleS=parseInt(_valSm[1]);
-      var _valDr=u.match(/\bDR([+-]?\d+(?:\.\d+)?)/); valToolDR=_valDr?parseFloat(_valDr[1]):0;
-      valToolCallPendingSpindle=true;
+      var _valDr=u.match(/\bDR([+-]?\d+(?:\.\d+)?)/); valToolDR=_valDr?parseFloat(_valDr[1]):(_speedCall?valToolDR:0);
+      if(!_speedCall) valToolCallPendingSpindle=true;
       var _tm=u.match(/TOOL CALL (\d+)/);
       if(_tm){
         var _requestedTool=parseInt(_tm[1]);
@@ -2376,7 +2429,7 @@ function validateProgram(code, liveEdit){
         probs.push({line:srcI,sev:'err',msg:'Chamfer length must be greater than 0'});
 
     // ── CYCL DEF 7, 8, 10: act at once, the cycle armed for CYCL CALL stays ──
-    } else if(/^CYCL DEF (?:7|8|10)(?=[.\s]|$)/.test(u)){
+    } else if(/^(?:CYCL DEF (?:7|8|10)(?=[.\s]|$)|TRANS DATUM (?:AXIS|RESET)\b)/.test(u)){
       var _tfRow=readTransformRow(u,valTransformDef,valTransform);
       if(!_tfRow) probs.push({line:srcI,sev:'err',msg:'Faulty block \u2014 expected: CYCL DEF <number>.<sub-block>'});
       else {
@@ -2429,7 +2482,7 @@ function validateProgram(code, liveEdit){
       var _isPattern=!!_cnum&&(_cnum[1]==='220'||_cnum[1]==='221'); // leaves the machining cycle and M89 active
       var _isContourData=!!_cnum&&(_cnum[1]==='270'||_cnum[1]==='20'); // data for Cycles 21 to 25, no machining cycles
       if(!_cnum) probs.push({line:srcI,sev:'err',msg:'Faulty block \u2014 expected: CYCL DEF <number>'});
-      else if(!_supportedCycle) probs.push({line:srcI,sev:'err',msg:'CYCL DEF '+_cnum[1]+' is not supported by the simulator (supported: '+SUPPORTED_CYCLES+')'});
+      else if(!_supportedCycle&&!(compat&&skippedCycle(+_cnum[1]))) probs.push({line:srcI,sev:'err',msg:'CYCL DEF '+_cnum[1]+' is not supported by the simulator (supported: '+SUPPORTED_CYCLES+')'});
       var _qd=u.match(/Q200\s*=\s*([+-]?[\d.]+)/); if(_qd&&parseFloat(_qd[1])<0) probs.push({line:srcI,sev:'warn',msg:'Q200 (safety clearance) must be >= 0'});
       var _qd2=u.match(/Q201\s*=\s*([+-]?[\d.]+)/); if(_qd2&&parseFloat(_qd2[1])>0) probs.push({line:srcI,sev:'err',msg:'Q201 depth must be negative (below surface) — the cycle will not cut'});
       var _qd3=u.match(/Q335\s*=\s*([+-]?[\d.]+)/); if(_qd3&&parseFloat(_qd3[1])<=0) probs.push({line:srcI,sev:'err',msg:'Q335 bore diameter must be greater than 0'});
@@ -2440,6 +2493,7 @@ function validateProgram(code, liveEdit){
         changeValTransform(NO_TRANSFORM);
       } else if(!_isPattern&&!_isContourData){
         valModalCycle=false; // a new machining cycle cancels M89
+        valSkippedCycle=!_supportedCycle&&!!_cnum&&!!compat&&skippedCycle(+_cnum[1]);
         hasCycleDef=!!_supportedCycle; lastCycleLine=srcI; activeCycleDef=!!_supportedCycle;
         valCallCycleNum=_cnum?parseInt(_cnum[1]):0;
       }
@@ -2478,7 +2532,7 @@ function validateProgram(code, liveEdit){
         validateFirstPositioningMove(srcI,true,/\bFMAX\b/.test(_callMotion));
         if(firstMoveLine<0) firstMoveLine=srcI;
       }
-      if(!hasCycleDef) probs.push({line:srcI,sev:'err',msg:'No cycle defined \u2014 CYCL DEF missing before CYCL CALL'});
+      if(!hasCycleDef){ if(!valSkippedCycle) probs.push({line:srcI,sev:'err',msg:'No cycle defined \u2014 CYCL DEF missing before CYCL CALL'}); }
       else { valCycleRan=true; validateContourCall(srcI); }
       if(valRcState==='RL'||valRcState==='RR')
         probs.push({line:srcI,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 program R0 before CYCL CALL'});
@@ -2523,6 +2577,7 @@ function validateProgram(code, liveEdit){
 
   // A block inside a jump loop or a repeated label is validated on every pass.
   var _seenProblem={};
+  if(compat) probs=softenCompatProblems(probs,compat);
   return probs.filter(function(p){
     var key=p.line+'|'+p.sev+'|'+p.msg;
     if(_seenProblem[key]) return false;
@@ -2545,6 +2600,9 @@ function parseProgramBounded(code){
   // Strip leading block numbers from real exported .H files (see validateProgram).
   code = code.replace(/^[ \t]*\d+[ \t]+/gm, '');
   
+  var compat = typeof adaptProgram==='function' ? adaptProgram(code) : null;
+  if(compat) code = compat.code;
+
   var lines = code.split('\n');
   var parseProblems = [];
   var blkMin = {x:0,y:0,z:0};
@@ -2648,7 +2706,22 @@ function parseProgramBounded(code){
     if(segment.cycleType===undefined) segment.cycleType=_metaCycleType;
     if(segment.qSnapId===undefined) segment.qSnapId=_metaQSnapId;
     if(segment.originLine===undefined) segment.originLine=_metaOriginLine;
+    segment.modalM=modalM;
     checkBudget(1,segment.srcLine); generatedWork++; sub.push(segment);
+  }
+  // Modal M functions beside spindle and coolant, only for the status display
+  // (KT pp. 233-235: which function cancels which).
+  var modalM=[];
+  function trackModalM(text){
+    var re=/\bM(\d+)((?: (?!M\d)\S+)*)/g, m, next=modalM;
+    while((m=re.exec(text))){
+      var n=+m[1], group=MODAL_M_GROUPS[n];
+      if(n===0||n===2||n===30) next=[];
+      if(!group) continue;
+      next=next.filter(function(c){ return MODAL_M_GROUPS[c.slice(1)]!==group; });
+      if(!MODAL_M_CANCEL[n]&&!((n===103||n===118||n===120)&&!m[2])) next=next.concat('M'+n);
+    }
+    modalM=next;
   }
   var blockIndex = 0;
   var startSet = false;
@@ -2760,6 +2833,12 @@ function parseProgramBounded(code){
       }
       break;
     }
+  }
+  if(compat&&compat.cylinder&&!hasBlkDefinition){ // BLK FORM CYLINDER Z R L DIST
+    blkCyl=compat.cylinder; hasBlkDefinition=true;
+    blkMin={x:blkCyl.cx-blkCyl.r,y:blkCyl.cy-blkCyl.r,z:blkCyl.zMin};
+    blkMax={x:blkCyl.cx+blkCyl.r,y:blkCyl.cy+blkCyl.r,z:blkCyl.zMax};
+    _WORKPIECE_TOP_Z=blkMax.z;
   }
   var zeroBox = boxMinComplete&&boxMaxComplete&&blkMin.x===0&&blkMin.y===0&&blkMin.z===0&&blkMax.x===0&&blkMax.y===0&&blkMax.z===0;
   var hasStock = hasBlkDefinition&&!zeroBox&&(blkMax.x>blkMin.x)&&(blkMax.y>blkMin.y)&&(blkMax.z>blkMin.z);
@@ -4070,7 +4149,7 @@ function parseProgramBounded(code){
     // contour's first cutting move that omits F would run at rapid instead of
     // the last programmed / FAUTO feed. Preserve and restore it around the loop.
     var _modalFeed=feed;
-    var _savedCC=_metaCC, _savedCycleType=_metaCycleType, _savedQSnapId=_metaQSnapId, _savedOriginLine=_metaOriginLine;
+    var _savedCC=_metaCC, _savedCycleType=_metaCycleType, _savedQSnapId=_metaQSnapId, _savedOriginLine=_metaOriginLine, _savedModalM=modalM;
     var _lastPendingMove=pendingMoves.length ? pendingMoves[pendingMoves.length-1] : null;
     for(var mi=0;mi<pendingMoves.length;mi++){
       var mv=pendingMoves[mi];
@@ -4079,6 +4158,7 @@ function parseProgramBounded(code){
       _metaCycleType = mv.cycleType !== undefined ? mv.cycleType : _savedCycleType;
       _metaQSnapId = mv.qSnapId !== undefined ? mv.qSnapId : _savedQSnapId;
       _metaOriginLine = mv.originLine !== undefined ? mv.originLine : mv.srcLine;
+      modalM = mv.modalM || _savedModalM;
       if(typeof mv.spindleOn !== 'undefined') spindleOn=mv.spindleOn;
       if(typeof mv.spindleDir !== 'undefined') spindleDir=mv.spindleDir;
       if(mv.spindleS && mv.spindleS > 0) spindleS=mv.spindleS;
@@ -4160,7 +4240,7 @@ function parseProgramBounded(code){
       if(typeof _lastPendingMove.coolantAfter!=='undefined') coolantOn=_lastPendingMove.coolantAfter;
     }
     feed=_modalFeed; // restore modal feed (see note at top of flushPending)
-    _metaCC=_savedCC; _metaCycleType=_savedCycleType; _metaQSnapId=_savedQSnapId; _metaOriginLine=_savedOriginLine;
+    _metaCC=_savedCC; _metaCycleType=_savedCycleType; _metaQSnapId=_savedQSnapId; _metaOriginLine=_savedOriginLine; modalM=_savedModalM;
   }
 
   // True when the next contour-relevant block rounds or chamfers this corner.
@@ -4263,6 +4343,8 @@ function parseProgramBounded(code){
 
     // Resolve Q parameters in line before parsing
     if(Object.keys(qVars).length > 0 && !/^Q\d+\s*=/.test(line)) line = resolveQLine(line, qVars);
+    if(compat) line = resolveFeedUnits(line, spindleS, toolNum);
+    if(line.indexOf('M')>=0&&/\bM\d/.test(line)) trackModalM(line);
 
     // Track whether THIS line is still part of the CURRENT CYCL DEF's own
     // Q-parameter continuation block (matches the same rule used by
@@ -4423,8 +4505,8 @@ function parseProgramBounded(code){
       activeCycle = null;
       _metaCycleType = 0;
       var _unsup = line.match(/^CYCL\s+DEF\s+(\d+)/);
-      pushParseProblem(parseProblems, {line:srcLineI, sev:'warn', msg:'CYCL DEF '+_unsup[1]+' is not supported by the simulator — cycle ignored (supported: '+SUPPORTED_CYCLES+')'});
-      console.warn('CYCL DEF '+_unsup[1]+' not supported — ignored');
+      if(!compat||!skippedCycle(+_unsup[1])) // else adaptProgram() has reported it
+        pushParseProblem(parseProblems, {line:srcLineI, sev:'warn', msg:'CYCL DEF '+_unsup[1]+' is not supported by the simulator — cycle ignored (supported: '+SUPPORTED_CYCLES+')'});
     }
     else if(line.indexOf('CYCL CALL')===0){
       if(callCycleBlock(line,srcLineI)) break;
@@ -4436,9 +4518,11 @@ function parseProgramBounded(code){
       if(tdm) pendingDefTool = parseInt(tdm[1]);
     }
     else if(line.indexOf('TOOL CALL')===0){
-      flushPending(); pendingDefTool=0;
-      var _toolCallUnderComp = (rcState==='RL' || rcState==='RR');
-      spindleOn=false; spindleDir=0; spindleS=0; coolantOn=false;
+      flushPending();
+      var _speedCall=!!compat&&SPEED_CALL.test(line);
+      if(_speedCall) line=speedCallText(line,toolNum);
+      var _toolCallUnderComp = !_speedCall && (rcState==='RL' || rcState==='RR');
+      if(!_speedCall){ pendingDefTool=0; spindleOn=false; spindleDir=0; spindleS=0; coolantOn=false; }
       var tn=line.match(/TOOL CALL (\d+)/);
       var requestedToolNum=tn ? parseInt(tn[1]) : toolNum;
       var resolvedTool=resolveParserToolCall(requestedToolNum);
@@ -4453,20 +4537,20 @@ function parseProgramBounded(code){
       // NOT replace them. Table deltas describe the real (physical) tool; TOOL
       // CALL deltas are programmed allowances — the control adjusts the PATH
       // (and length compensation), the physical tool stays the same.
-      curDLpgm = tdl ? parseFloat(tdl[1].replace(',', '.')) : 0;
-      curDRpgm = tdr ? parseFloat(tdr[1].replace(',', '.')) : 0;
+      curDLpgm = tdl ? parseFloat(tdl[1].replace(',', '.')) : (_speedCall ? curDLpgm : 0);
+      curDRpgm = tdr ? parseFloat(tdr[1].replace(',', '.')) : (_speedCall ? curDRpgm : 0);
       if(_toolCallUnderComp){
         radiusCompBlocked = true;
         pushParseProblem(parseProblems, {line:srcLineI, sev:'err', msg:'TOOL CALL is not permitted while '+rcState+' is active — compensated motion suppressed until R0'});
-      } else {
+      } else if(!_speedCall){
         rcState = '';
       }
       var tObj=getToolByNum(toolNum);
       if(tObj){
         // kept only for UI/status display of the last programmed deltas —
         // the cutting/compensation logic reads per-segment dlPgm/drPgm instead
-        if(tdl) tObj._dlOverride=curDLpgm; else delete tObj._dlOverride;
-        if(tdr) tObj._drOverride=curDRpgm; else delete tObj._drOverride;
+        if(tdl||(_speedCall&&curDLpgm)) tObj._dlOverride=curDLpgm; else delete tObj._dlOverride;
+        if(tdr||(_speedCall&&curDRpgm)) tObj._drOverride=curDRpgm; else delete tObj._drOverride;
         var _tObjType = inferToolType(tObj);
         var _drTabR = (_tObjType==='MILL') ? (tObj.DR||0) : 0;
         // TOOL_R = effective compensation radius: R(table) + DR(table) + DR(TOOL CALL)
@@ -4673,7 +4757,7 @@ function parseProgramBounded(code){
         var tx=ccx+rad*Math.cos(ang), ty=ccy+rad*Math.sin(ang);
         if(/\bRL\b/.test(_lpCore)) rcState='RL'; else if(/\bRR\b/.test(_lpCore)) rcState='RR'; else if(/(?:^|\s)R0(?=\s|$)/.test(_lpCore)) rcState='R0'; // token match — 'R0.5' (CR radius) must NOT cancel compensation
         if(!isNaN(feed)&&feed<9000) lastDefinedFeed=feed;
-        var _pendingLP={from:{x:pos.x,y:pos.y,z:pos.z}, target:{x:tx,y:ty,z:pos.z}, rapid:_lpFeedState.rapid, srcLine:srcLineI, originLine:_metaOriginLine, rc:rcState, feed:feed, spindleOn:spindleOn,spindleDir:spindleDir, spindleS:spindleS, coolantOn:coolantOn, blockIdx:blockIndex, modifier:null, rcActivation:(rcState==='RL'||rcState==='RR')&&rcState!==_priorRcLP, m99:_callCycleLP,mCodes:_mCodesLP.slice(), cc:curCC, cycleType:activeCycle?activeCycle.type:0, qSnapId:curQSnapId};
+        var _pendingLP={from:{x:pos.x,y:pos.y,z:pos.z}, target:{x:tx,y:ty,z:pos.z}, rapid:_lpFeedState.rapid, srcLine:srcLineI, originLine:_metaOriginLine, modalM:modalM, rc:rcState, feed:feed, spindleOn:spindleOn,spindleDir:spindleDir, spindleS:spindleS, coolantOn:coolantOn, blockIdx:blockIndex, modifier:null, rcActivation:(rcState==='RL'||rcState==='RR')&&rcState!==_priorRcLP, m99:_callCycleLP,mCodes:_mCodesLP.slice(), cc:curCC, cycleType:activeCycle?activeCycle.type:0, qSnapId:curQSnapId};
         pendingMoves.push(_pendingLP);
         pos={x:tx,y:ty,z:pos.z};
         applyKnownMEnd(_mCodesLP);
@@ -4841,7 +4925,7 @@ function parseProgramBounded(code){
       };
       var hasM99=cycleCallForMCodes(_mCodesL);
       var isFmax = _lFeedState.rapid;
-      var _pendingL={from:{x:pos.x,y:pos.y,z:pos.z}, target:{x:target.x,y:target.y,z:target.z}, rapid:isFmax, srcLine:srcLineI, originLine:_metaOriginLine, rc:rcState, feed:feed, spindleOn:spindleOn, spindleDir:spindleDir, spindleS:spindleS, coolantOn:coolantOn, blockIdx:blockIndex, modifier:null, rcActivation:(rcState==='RL'||rcState==='RR')&&rcState!==_priorRcL, m99:hasM99, mCodes:_mCodesL.slice(), cc:curCC, cycleType:activeCycle?activeCycle.type:0, qSnapId:curQSnapId};
+      var _pendingL={from:{x:pos.x,y:pos.y,z:pos.z}, target:{x:target.x,y:target.y,z:target.z}, rapid:isFmax, srcLine:srcLineI, originLine:_metaOriginLine, modalM:modalM, rc:rcState, feed:feed, spindleOn:spindleOn, spindleDir:spindleDir, spindleS:spindleS, coolantOn:coolantOn, blockIdx:blockIndex, modifier:null, rcActivation:(rcState==='RL'||rcState==='RR')&&rcState!==_priorRcL, m99:hasM99, mCodes:_mCodesL.slice(), cc:curCC, cycleType:activeCycle?activeCycle.type:0, qSnapId:curQSnapId};
       pendingMoves.push(_pendingL);
       applyKnownMEnd(_mCodesL);
       _pendingL.spindleAfter=spindleOn;
@@ -4903,7 +4987,7 @@ function parseProgramBounded(code){
     viewMax={x:mx.x+pad,y:mx.y+pad,z:mx.z+pad};
   }
 
-  return {blkMin:blkMin, blkMax:blkMax, blkCyl:blkCyl, hasStock:hasStock, viewMin:viewMin, viewMax:viewMax, sub:sub, nominalSub:nominalSub, problems:parseProblems, totalBlocks:blockIndex, qSnapshots:qSnapshots, start:{x:blkMin.x,y:blkMax.y,z:blkMax.z+50}};
+  return {blkMin:blkMin, blkMax:blkMax, blkCyl:blkCyl, hasStock:hasStock, viewMin:viewMin, viewMax:viewMax, sub:sub, nominalSub:nominalSub, problems:parseProblems, compat:compat, totalBlocks:blockIndex, qSnapshots:qSnapshots, start:{x:blkMin.x,y:blkMax.y,z:blkMax.z+50}};
 }
 
 function _rcPoint(p){ return {x:p.x,y:p.y,z:p.z}; }
@@ -7713,7 +7797,6 @@ function resetState(){
   atcAnim = null;
   if(typeof _advanceCarry!=='undefined') _advanceCarry = 0; // a new run starts on time
   if(typeof _bpConsumedBlockIndex!=='undefined') _bpConsumedBlockIndex = -1;
-  if(typeof _runToBlockNo!=='undefined') _runToBlockNo = null;
   if(atcArm) atcArm.visible=false;
   if(pendingToolGroup) pendingToolGroup.visible=false;
   pendingToolNum = 0;
@@ -8003,9 +8086,9 @@ function _programRows(){
       // Expanded CALL LBL body blocks deliberately point at the CALL line so the
       // editor highlights the instruction that started the subprogram. That line
       // is outside the LBL body, therefore recover its explicit target first.
-      var call = u.match(/^CALL\s+LBL\s+(\d+)/);
+      var call = u.match(/^CALL\s+LBL\s*(\d+|"[^"]*")/);
       if(/^LBL\s+0/.test(u)) active = null;
-      else { var m = u.match(/^LBL\s+(\d+)/); if(m) active = m[1]; }
+      else { var m = u.match(/^LBL\s*(\d+|"[^"]*")/); if(m) active = m[1]; }
       lbl.push(call ? call[1] : active);
       var mr = model && model.rows[i];
       blockNo.push(mr && mr.blockNo !== null ? mr.blockNo : i);

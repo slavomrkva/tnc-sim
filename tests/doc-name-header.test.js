@@ -42,6 +42,8 @@ const ctx = {
   window: {},
 };
 vm.createContext(ctx);
+ctx.TextDecoder = TextDecoder;
+vm.runInContext(fs.readFileSync(path.join(core, 'import-compat.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(core, 'editor-core.js'), 'utf8'), ctx);
 // Neutralize DOM-heavy collaborators the header logic does not need. Override
 // _downloadTextFile too: the web repo defines a Blob-based one in editor-core.
@@ -70,7 +72,7 @@ assert.match(
 
 // Import a file named mypart.H whose body still says BEGIN PGM PROGRAM.
 ctx.FileReader = function () {
-  this.readAsText = function () { this.onload({ target: { result: '\uFEFFBEGIN PGM PROGRAM MM\r\n12 L X+0\rEND PGM PROGRAM MM' } }); };
+  this.readAsArrayBuffer = function () { this.onload({ target: { result: new TextEncoder().encode('\uFEFFBEGIN PGM PROGRAM MM\r\n12 L X+0\rEND PGM PROGRAM MM').buffer } }); };
 };
 ctx.__ev = { target: { files: [{ name: 'mypart.H' }], value: '' } };
 vm.runInContext('onImportFile(__ev);', ctx);

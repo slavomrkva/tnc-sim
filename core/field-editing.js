@@ -661,6 +661,10 @@ function getCaretLine(){
   else if(rawCmd==='CALL' && toks[1]==='LBL'){ bk='LBL CALL'; }
   // Q lines: no field mode, edit directly
   if(!BUILDERS[bk]) return null;
+  // The guided fields know only tool and label numbers and two M functions:
+  // rebuilding any other block would lose a part of it.
+  if(/"/.test(lineNoComment)||(bk==='TOOL CALL'&&!/^\s*(?:\d+\s+)?TOOL\s+CALL\s+\d+(?=\s|$)/i.test(lineNoComment))||
+    (lineNoComment.match(/\bM\d+\b/gi)||[]).length>2) return null;
   return {lineStart:ls, lineLen:lineNoComment.length, lineText:lineNoComment, cmd:rawCmd, builderKey:bk};
 }
 

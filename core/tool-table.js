@@ -38,9 +38,9 @@ function resolveToolCall(n){
 function toolEntryErrors(t, allTools){
   var errs=[];
   function finite(v){ return typeof v==='number' && isFinite(v); }
-  if(!finite(t.T)||Math.floor(t.T)!==t.T||t.T<1||t.T>999) errs.push('T must be a whole number from 1 to 999');
+  if(!finite(t.T)||Math.floor(t.T)!==t.T||t.T<1||t.T>32767) errs.push('T must be a whole number from 1 to 32767');
   if(TOOL_TYPES.indexOf(t.TYPE)<0) errs.push('TYPE is invalid');
-  if(!t.NAME||t.NAME.length>16) errs.push('NAME must contain 1–16 characters');
+  if(!t.NAME||t.NAME.length>32) errs.push('NAME must contain 1–32 characters');
   if(!finite(t.L)||t.L<=0||t.L>300) errs.push('L must be 0.001–300 mm');
   if(!finite(t.R)||t.R<=0||t.R>100) errs.push('R must be 0.001–100 mm');
   if(!finite(t.R2)||t.R2<0||t.R2>t.R) errs.push('R2 must be 0–R ('+t.R+' mm)');
@@ -58,7 +58,7 @@ function toolEntryErrors(t, allTools){
   var pitch=t.PITCH===undefined?0:t.PITCH;
   if(!finite(pitch)||pitch<0||(pitch!==0&&pitch<0.001)||pitch>100) errs.push('PITCH must be 0 (unspecified) or 0.001–100 mm');
   if(t.TYPE==='COUNTERSINK' && !(t.T_ANGLE>0)) errs.push('COUNTERSINK requires T-ANGLE > 0');
-  if(!finite(t.RT)||Math.floor(t.RT)!==t.RT||t.RT<0||t.RT>999) errs.push('RT must be 0 or a whole tool number from 1 to 999');
+  if(!finite(t.RT)||Math.floor(t.RT)!==t.RT||t.RT<0||t.RT>32767) errs.push('RT must be 0 or a whole tool number from 1 to 32767');
   if(t.RT===t.T) errs.push('RT cannot reference the same tool');
   if(t.RT && allTools && !allTools.some(function(x){return x.T===t.RT;})) errs.push('RT references missing tool T'+t.RT);
   if(!finite(t.TIME2)||t.TIME2<0) errs.push('TIME2 must be 0 or more');
@@ -157,9 +157,9 @@ function renderToolForm(num, overrides){
 
   return '<div class="tool-form">'
     +'<h3>'+(isNew?'New Tool':'T'+t.T+' — '+toolEsc(t.NAME))+'</h3>'
-    +field('T',     'T — Tool number',       isNew?nextT:t.T,    'number', 'Tool number used in TOOL CALL', '1', 1, 999)
+    +field('T',     'T — Tool number',       isNew?nextT:t.T,    'number', 'Tool number used in TOOL CALL', '1', 1, 32767)
     +typeField
-    +field('NAME',  'NAME — Tool name',      fv('NAME',''),    'text',   'Max 16 chars, no spaces. E.g. END_MILL_D10')
+    +field('NAME',  'NAME — Tool name',      fv('NAME',''),    'text',   'Max 32 chars, no spaces. E.g. END_MILL_D10')
     +field('L',     'L — Tool length (mm)',  fv('L',75),       'number', 'Distance from spindle gauge to tool tip', '0.001', 0.001, 300)
     +field('R',     'R — Tool radius (mm)',  fv('R',5),        'number', rDesc, '0.001', 0.001, 100)
     +field('R2',    'R2 — Corner radius (mm)',fv('R2',0),      'number', 'Radius of rounded cutting corner (toroidal cutter). 0 = flat end mill, R2=R = ball nose', '0.001')

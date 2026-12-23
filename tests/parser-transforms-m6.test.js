@@ -273,7 +273,7 @@ const bottoms = r => { // lowest point of every feed plunge
   bad('CYCL DEF 10.0 ROTATION', 'CYCL DEF 10.0 ROTATION', /has no sub-block/, '.0 at the end');
   bad('CYCL DEF 7.0 DATUM SHIFT\nCYCL DEF 7.1 X+5\nCYCL DEF 7.3 Z+5', 'CYCL DEF 7.3 Z+5', /must directly follow CYCL DEF 7\.2/, 'missing number');
   bad('CYCL DEF 10.0 ROTATION\nCYCL DEF 8.1 X', 'CYCL DEF 8.1 X', /must directly follow CYCL DEF 8\.0/, 'sub-block of another cycle');
-  bad('CYCL DEF 7.0 DATUM SHIFT\nCYCL DEF 7.1 #5', 'CYCL DEF 7.1 #5', /datum tables/, 'datum table');
+  reports(START + 'CYCL DEF 7.0 DATUM SHIFT\nCYCL DEF 7.1 #5', 'CYCL DEF 7.1 #5', 'warn', /datum tables/, 'datum table');
   bad('CYCL DEF 7.0 DATUM SHIFT\nCYCL DEF 7.1 X+Q9', 'CYCL DEF 7.1 X+Q9', /^Q9 has no value assigned$/, 'undefined Q parameter');
   bad('CYCL DEF 8.0 MIRRORING\nCYCL DEF 8.1 X Z', 'CYCL DEF 8.1 X Z', /tool axis Z cannot be mirrored/, 'tool axis (CY p. 244)');
   bad('CYCL DEF 10.0 ROTATION\nCYCL DEF 10.1 ROT+361', 'CYCL DEF 10.1 ROT+361', /within -360\.\.\.\+360/, 'angle range');

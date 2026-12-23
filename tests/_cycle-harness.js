@@ -8,6 +8,7 @@ const path = require('path');
 const vm = require('vm');
 
 const root = path.join(__dirname, '..');
+const compatSource = fs.readFileSync(path.join(root, 'core', 'import-compat.js'), 'utf8');
 const parserSource = fs.readFileSync(path.join(root, 'core', 'parser-engine.js'), 'utf8');
 
 // Tool table used by the regressions. Effective compensation radius is always
@@ -41,6 +42,7 @@ function makeContext(){
     getToolByNum: number => TOOLS[number]
   };
   vm.createContext(context);
+  vm.runInContext(compatSource, context);
   vm.runInContext(parserSource, context);
   return context;
 }

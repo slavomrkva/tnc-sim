@@ -1,6 +1,6 @@
 'use strict';
 // M2: Playback debugging (seekToBlock, Step Back, timeline scrubber, breakpoints,
-// Run-to-cursor) and extended Live CNC Status (RL/RR/R0, vc, fz, CYCL, CC, Q-Watch).
+// Reset) and extended Live CNC Status (RL/RR/R0, vc, fz, CYCL, CC, Q-Watch).
 const assert = require('assert');
 const vm = require('vm');
 const { context, read } = require('./_simulation-harness');
@@ -320,17 +320,22 @@ function makeHarness(code, extraTools) {
   while (c.mode === 'running' && ticks++ < 2000) c.advance(10);
   assert.strictEqual(c.mode, 'done', 'finishes after resuming past last breakpoint hit');
 
-  // Clear breakpoints and test Run-to-Cursor on non-motion Q line (line 8 -> stops at line 9 B9)
+  // Clear breakpoints
   c.clearBreakpoints();
   assert.deepEqual(c.getBreakpoints(), [], 'clearBreakpoints removes all breakpoints');
-  c._selectedLine = 8; // Q1 = Q1 + 10
-  c._caretLineIdx = () => 8;
-  c.onRunToCursor();
-  assert.strictEqual(c.mode, 'running', 'onRunToCursor starts running (rewound from done)');
-  ticks = 0;
-  while (c.mode === 'running' && ticks++ < 2000) c.advance(10);
-  assert.strictEqual(c.mode, 'paused', 'onRunToCursor pauses at target block');
-  assert.match(c.statusLog[c.statusLog.length - 1].msg, /Paused at block B9/, 'Run-to-Cursor status reports block B9');
+
+  // Reset rewinds and shows the first block in the editor.
+  c.codeEl.scrollTop = 300;
+  c.onReset();
+  assert.strictEqual(c.mode + c.subIndex, 'idle0', 'Reset rewinds');
+  assert.strictEqual(c.codeEl.scrollTop, 0, 'Reset scrolls the editor to the start');
+
+  // Another program in the editor ends the run of the old one.
+  c.onRun();
+  c.advance(10);
+  c.endSimulationForNewProgram();
+  assert.strictEqual(c.mode + c.subIndex, 'idle0', 'a new program ends the running simulation');
+  assert.strictEqual((require('fs').readFileSync(require('path').join(__dirname, '../core/editor-core.js'), 'utf8').match(/endSimulationForNewProgram\(\);/g) || []).length, 4, 'demo, Reset, Clear and load end it');
 
   // Test breakpoint shifting on deleteLineN and clearing on editorClear
   c.toggleBreakpoint(9);
@@ -387,19 +392,22 @@ function makeHarness(code, extraTools) {
   const rlSeg = c.sub.find(s => s.rc === 'RL' && !s.rapid && s.feed === 1273);
   assert.ok(rlSeg, 'RL feed cutting segment exists');
   c.seekToBlock(rlSeg.blockIndex);
-  const htmlCollapsed = c.els.simInfoPanel.innerHTML;
-  assert.ok(htmlCollapsed.includes('END&lt;MILL&gt;'), 'tool name is XSS-escaped');
-  assert.ok(htmlCollapsed.includes('>RL<'), 'active RL compensation shown');
-  assert.ok(htmlCollapsed.includes(`vc ${expectedVc.toFixed(1)} m/min`), 'vc shown during active cutting');
-  assert.ok(htmlCollapsed.includes(`fz ${expectedFz.toFixed(3)} mm/tooth`), 'fz shown during active cutting');
-  assert.ok(htmlCollapsed.includes('CC X50 Y40'), 'active CC pole shown');
-  assert.ok(htmlCollapsed.includes('Q (2)'), 'Q pill shows count of active Q parameters');
-  assert.ok(!htmlCollapsed.includes('sim-q-watch'), 'Q-Watch starts collapsed');
+  assert.ok(!c.els.simInfoPanel.innerHTML.includes('sp-row'), 'the card starts folded');
+  c.toggleSimPanel();
+  const htmlCard = c.els.simInfoPanel.innerHTML;
+  assert.ok(htmlCard.includes('END&lt;MILL&gt;'), 'tool name is XSS-escaped');
+  assert.ok(htmlCard.includes('>RL<'), 'active RL compensation shown');
+  assert.ok(htmlCard.includes(`title="vc ${expectedVc.toFixed(1)} m/min`), 'vc tooltip during active cutting');
+  assert.ok(htmlCard.includes(`fz ${expectedFz.toFixed(3)} mm/tooth`), 'fz shown during active cutting');
+  assert.ok(!htmlCard.includes('X50 Y40'), 'CC pole only for blocks that use it');
+  assert.ok(/sp-block[^]*?<b>10<\/b> L X\+20 Y\+10 RL F1273/.test(htmlCard), 'current block with its number: ' + htmlCard);
+  c.toggleSimPanel();
+  const folded = c.els.simInfoPanel.innerHTML;
+  assert.ok(folded.includes('S3183') && folded.includes('>RL<') && !folded.includes('sp-row'), 'folded to one row');
+  c.toggleSimPanel();
 
-  // Expand Q-Watch
-  c.toggleQWatch();
+  // Q parameters stand in the open card without another click
   const htmlOpen = c.els.simInfoPanel.innerHTML;
-  assert.ok(htmlOpen.includes('sim-q-watch'), 'Q-Watch opens on toggleQWatch()');
   assert.ok(htmlOpen.includes('Q1') && htmlOpen.includes('12.5'), 'Q-Watch displays Q1=12.5');
   assert.ok(htmlOpen.includes('Q5') && htmlOpen.includes('42'), 'Q-Watch displays Q5=42');
 
@@ -420,8 +428,7 @@ function makeHarness(code, extraTools) {
 // ── 5. Markup & EN/DE i18n wiring ──
 assert.ok(indexHtml.includes('id="stepBackBtn"'), 'index.html has Step Back button');
 assert.ok(indexHtml.includes('id="simScrubber"'), 'index.html has timeline scrubber');
-assert.ok(indexHtml.includes('id="runToCursorBtn"'), 'index.html has Run-to-Cursor button');
-for (const key of ['toolbar.stepBack', 'toolbar.runToCursor', 'sim.block', 'sim.pausedAtBp', 'sim.mmPerTooth', 'sim.qWatchTitle', 'editor.bpToggle']) {
+for (const key of ['toolbar.stepBack', 'sim.block', 'sim.pausedAtBp', 'sim.mmPerTooth', 'editor.bpToggle']) {
   assert.ok(i18nSrc.includes(`'${key}':`), `web/i18n.js defines German translation for ${key}`);
 }
 

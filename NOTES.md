@@ -261,10 +261,11 @@ retain their original terms. This does not change the Android repository.
     transaction: it removes a newly inserted Path block and restores an
     existing block without losing the prior selection or undo/redo history.
 22. **Web positioning-block M and validator contract:** every implemented
-    positioning block (`L`, `C`, `CR`, `CT`, `LP`, `CP`) accepts at most two
-    syntactically valid `M<number>` functions at its end. The official TNC 640
-    manual permits up to four M functions on a positioning block (page 224);
-    two is our deliberate product limit. Parameters documented for M103, M118,
+    positioning block (`L`, `C`, `CR`, `CT`, `LP`, `CP`) accepts up to four
+    syntactically valid `M<number>` functions at its end, like the control. The
+    guided editor has two M fields, so `getCaretLine()` leaves blocks with more
+    of them, with a name in quotes or a `TOOL CALL` without a number to plain
+    text editing. Parameters documented for M103, M118,
     M120, M128, M138, M140 and M197 belong to the preceding M function and
     must never be parsed as coordinates or positioning feed. Both M fields and
     rendered tokens remain independently editable; clicking either rendered M
@@ -374,6 +375,13 @@ retain their original terms. This does not change the Android repository.
     Learn lesson, never starts the simulation and loads through
     `loadProgramText()`, the same path as Import. The fragment is removed
     once the user decides. Web only; hidden in Capacitor.
+28. **Real programs are adapted, not rejected:** `adaptProgram()` in
+    `core/import-compat.js` runs first in the validator and the parser and must
+    keep the number of rows. Equivalent syntax is rewritten; a valid TNC block
+    without simulation is emptied with a warning. Its `ignored` flag
+    adds one summary sentence to the Problems panel. Unknown syntax stays an
+    error. The editor text is never changed. Import reads the text only
+    to offer missing tools (rule 16) and adds them only when the user confirms.
 
 Add a numbered rule only for a durable invariant that is not already covered.
 Resolved narratives belong in `BUG_HISTORY.md`; retired architecture detail and

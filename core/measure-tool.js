@@ -107,11 +107,42 @@ function setMeasureMode(m){
   _measureRepaint();
 }
 
+// Mouse with the used button filled, or fingers on a touch screen.
+function viewHintIcon(kind){
+  var on = 'fill="currentColor"', svg = '<svg class="vh-icon" width="16" height="20" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+  if(kind.indexOf('touch') === 0){
+    var tip = function(x, y){ return '<circle class="vh-on" cx="' + x + '" cy="' + y + '" r="2.6" ' + on + ' stroke="none"/>'; };
+    if(kind === 'touch1') return svg + tip(8, 11) + '<path d="M2.5 13.5a6 6 0 1 1 11 0M12 11.6l1.5 2 1.8-1.7"/></svg>';
+    if(kind === 'touchPinch') return svg + tip(3.6, 15) + tip(12.4, 5) + '<path d="M6 12.2l4-4.6M6 9.4v2.8h2.8M10 10.4V7.6H7.2"/></svg>';
+    return svg + tip(4.5, 14) + tip(11.5, 14) + '<path d="M2 6h12M4.2 3.8 2 6l2.2 2.2M11.8 3.8 14 6l-2.2 2.2"/></svg>';
+  }
+  var button = kind === 'left' ? '<path class="vh-on" d="M7.3 1.6A5.8 5.8 0 0 0 2 7.4v1.4h5.3z" ' + on + ' stroke="none"/>'
+    : kind === 'right' ? '<path class="vh-on" d="M8.7 1.6A5.8 5.8 0 0 1 14 7.4v1.4H8.7z" ' + on + ' stroke="none"/>'
+    : '<rect class="vh-on" x="6.3" y="3.2" width="3.4" height="5.2" rx="1.7" ' + on + ' stroke="none"/>';
+  return svg + button + '<rect x="1.8" y="1.4" width="12.4" height="17.2" rx="6.2"/>' +
+    (kind === 'wheel' ? '' : '<path d="M8 1.6v7.2M1.9 8.8h12.2"/>') + '</svg>';
+}
+
+function viewHintHtml(){
+  var touch = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
+  var tr = typeof _simTr === 'function' ? _simTr : function(key, fallback){ return fallback; };
+  var items = touch
+    ? [['touch1', tr('hint.rotate', 'Rotate'), tr('hint.touchRotate', 'One finger')],
+       ['touchPinch', tr('hint.zoom', 'Zoom'), tr('hint.touchZoom', 'Pinch with two fingers')],
+       ['touch2', tr('hint.pan', 'Pan'), tr('hint.touchPan', 'Drag with two fingers')]]
+    : [['left', tr('hint.rotate', 'Rotate'), tr('hint.mouseRotate', 'Drag with the left mouse button')],
+       ['wheel', tr('hint.zoom', 'Zoom'), tr('hint.mouseZoom', 'Turn the mouse wheel')],
+       ['right', tr('hint.pan', 'Pan'), tr('hint.mousePan', 'Drag with the right mouse button')]];
+  return items.map(function(item){
+    return '<span class="vh-item" title="' + item[2] + '" aria-label="' + item[1] + ': ' + item[2] + '">' + viewHintIcon(item[0]) + '<span>' + item[1] + '</span></span>';
+  }).join('');
+}
+
 function updateViewHint(){
   var el = document.getElementById('viewHint');
   if(!el) return;
   if(!measureMode){
-    el.innerHTML = '<span style="color:var(--text2)">&#x2B2F; drag</span> orbit &nbsp; <span style="color:var(--text2)">&#x25CE; scroll</span> zoom &nbsp; <span style="color:var(--text2)">&#x2B2F; right</span> pan';
+    el.innerHTML = viewHintHtml();
   } else if(_measureNotice){
     el.textContent = _measureNotice;
   } else if(measureSubMode==='point'){

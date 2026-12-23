@@ -27,13 +27,14 @@ function _programAutosaveStatus(state, text){
   var el = document.getElementById('programAutosaveStatus');
   if(!el) return;
   el.textContent = text || '';
+  el.title = text || ''; // the time may not fit beside the buttons
   el.hidden = !text;
   el.setAttribute('data-state', state || '');
 }
 
 function _programAutosaveTime(savedAt){
   try{
-    return new Date(savedAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+    return new Date(savedAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
   }catch(e){
     return '';
   }

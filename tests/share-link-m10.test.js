@@ -374,7 +374,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     assert.match(html, /id="shareBtn"[^>]*onclick="shareProgram\(\)"[^>]*data-help="share"[^>]*data-i18n="panel.share"[^>]*hidden>Share</);
     assert.ok(html.indexOf('web/share-link.js') > 0 && html.indexOf('web/share-link.js') < html.indexOf('web/app.js'), 'share-link.js loads before app.js');
     assert.ok(sw.includes("'/web/share-link.js'"), 'precached');
-    assert.match(sw, /CACHE_VERSION = 'v138'/);
+    assert.match(sw, /CACHE_VERSION = 'v139'/);
     assert.match(appSrc, /initProgramAutosave\(\);[\s\S]{0,400}initShareLink\(\)/, 'link handled after the autosave restore');
     assert.match(appSrc, /HELP_MAP = \{[\s\S]*'share':\s*\{title:'Share'/);
     assert.match(appSrc, /'share':\s*\{title:'Teilen'/);
@@ -383,9 +383,9 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     assert.match(shell, /item\(pop, tr\('Share link…'\), call\('shareProgram'\)\)/, 'Program menu offers Share link');
     assert.match(shell, /'Share link…':'Link teilen…'/);
     assert.match(read('web/styles.css'), /html\.ui-shell \.ph-actions > #shareBtn,/, 'original button hidden in ui-shell like Export/Import');
-    assert.match(editorSrc, /reader\.onload = function\(ev\)\{\s*try\{\s*loadProgramText\(ev\.target\.result, file\.name\)/, 'Import uses loadProgramText');
+    assert.match(editorSrc, /reader\.onload = function\(ev\)\{\s*try\{\s*loadProgramText\(decodeProgramBytes\(ev\.target\.result\), file\.name\)/, 'Import uses loadProgramText');
     assert.ok(!/track\('share_link_\w+',/.test(shareSrc), 'share events carry no data');
-    pass('wiring: button, script order, precache v138, boot order, help EN + DE, shared import path');
+    pass('wiring: button, script order, precache v139, boot order, help EN + DE, shared import path');
   }
 
   console.log('\nshare-link-m10.test.js: all checks passed');

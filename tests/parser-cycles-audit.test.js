@@ -416,7 +416,7 @@ function mustError(body, re, label){
   const errors=valErrors(body);
   assert.ok(errors.some(p=>re.test(p.msg)), `${label}: ${JSON.stringify(errors)}`);
 }
-mustError('PLANE RESET', /not supported/, 'validator rejects unsupported PLANE blocks');
+assert.ok(!valErrors('PLANE RESET').length, 'PLANE RESET is only a warning (import-compat)');
 {
   const standaloneM6=H.program('M6');
   assert.ok(!H.validate(standaloneM6).some(p=>p.sev==='err'),
@@ -426,7 +426,8 @@ mustError('PLANE RESET', /not supported/, 'validator rejects unsupported PLANE b
 }
 mustError('M99', /must be programmed at the end of a positioning block/,
   'validator reports the documented positioning-block requirement for M99');
-mustError('L X+10 Y+0 A+45 F500', /Rotary axes/, 'validator rejects ignored rotary axes');
+assert.ok(H.validate(H.program('L X+10 Y+0 A+45 F500')).some(p=>p.sev==='warn'&&p.ignored&&/Rotary axes/.test(p.msg)),
+  'ignored rotary axes are a warning');
 mustError('L X+ Y+5 F500', /Malformed/, 'validator rejects incomplete coordinates');
 mustError('L X+10 F0', /Feed must/, 'validator rejects zero feed');
 {
@@ -439,8 +440,8 @@ mustError('L X+10 F0', /Feed must/, 'validator rejects zero feed');
   assert.ok(inlineMove&&inlineMove.spindleOn&&inlineMove.coolantOn,
     'known start-of-block M3/M8 on an L block affect that move');
 }
-mustError('L X+10 F500 M3 M8 M123', /at most two M functions/i,
-  'validator rejects a third embedded M function');
+mustError('L X+10 F500 M3 M8 M123 M124 M125', /at most four M functions/i,
+  'validator rejects a fifth embedded M function');
 {
   const arbitraryC=H.program('TOOL CALL 1 Z S3000 F500\nL X+25 Y+0 F500\nCC X+0 Y+0\nC X+0 Y+25 DR+ M123 M456');
   assert.ok(!H.validate(arbitraryC).some(p=>p.sev==='err'),
@@ -451,8 +452,8 @@ mustError('L X+10 F500 M3 M8 M123', /at most two M functions/i,
   assert.ok(cArc&&cArc.spindleOn&&cArc.coolantOn,
     'known start-of-block M3/M8 on a C block affect that arc');
 }
-mustError('L X+25 Y+0\nCC X+0 Y+0\nC X+0 Y+25 DR+ M3 M8 M123',
-  /at most two M functions/i,'validator rejects a third C-block M function');
+mustError('L X+25 Y+0\nCC X+0 Y+0\nC X+0 Y+25 DR+ M3 M8 M123 M124 M125',
+  /at most four M functions/i,'validator rejects a fifth C-block M function');
 mustError('L X+0 Y+0\nCR X+10 Y+0 R+2 DR+', /geometry is impossible/, 'validator rejects an impossible CR arc');
 mustError('L X+5 Y+0\nCC X+0 Y+0\nC X+10 Y+0 DR+', /not on the circle/, 'validator rejects an off-circle C endpoint');
 mustError('LP PR+10 PA+45', /Polar origin undefined/, 'validator requires CC before LP');
@@ -468,7 +469,8 @@ mustError('Q1 = Q99+1\nL X+Q1', /Q99 has no value assigned/, 'validator rejects 
 }
 mustError('CYCL DEF 200\nQ200=Q99\nCYCL CALL', /Q99 has no value assigned/, 'validator checks Q expressions inside cycle definitions');
 mustError('CYCL DEF 200\nQ206=FMAX\nCYCL CALL', /FMAX is not supported as a cycle Q value/, 'validator rejects unsupported cycle FMAX');
-mustError('CYCL DEF 241\nCYCL CALL', /CYCL DEF 241 is not supported/, 'validator rejects unsupported cycles');
+assert.ok(H.validate(H.program('CYCL DEF 241\nCYCL CALL')).some(p=>p.sev==='warn'&&/CYCL DEF 241 is not simulated/.test(p.msg)),'a real but unsupported cycle is a warning');
+mustError('CYCL DEF 299\nCYCL CALL', /CYCL DEF 299 is not supported/, 'validator rejects cycles the TNC 640 does not have');
 mustError('BLK FORM ROTATION X+0 Y+0 Z+0', /BLK FORM variant is not supported/, 'validator rejects ignored BLK FORM variants');
 {
   const inch='BEGIN PGM INCHTEST INCH\nEND PGM INCHTEST INCH';
