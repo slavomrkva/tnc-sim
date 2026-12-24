@@ -51,7 +51,8 @@ bad(['L X+0 Y+0 RL', 'L X+9 Z-5'], 2, /spindle axis Z/);
 bad(['L X+0 Y+0 RL', 'L X+9 RR'], 2, /first block of the contour only/);
 bad(['L X+0 Y+0 RL', 'TOOL CALL 1 Z S100'], 2, /"TOOL" is not allowed/);
 bad(['APPR LT X+0 Y+0 LEN5 RL', 'L X+9'], 1, /"APPR" is not allowed/);
-bad(['L X+0 Y+0 RL', 'L X+9', 'CALL LBL 3'], 3, /"CALL" is not allowed/);
+// CALL LBL works in a contour (see real-program-contours.test.js), its label must exist.
+bad(['L X+0 Y+0 RL', 'L X+9', 'CALL LBL 3'], 3, /LBL 3 missing/);
 bad(['L X+0 Y+0 RL', 'L X+Q9'], 2, /no value/);
 bad(['L X+0 Y+0 RL', 'L X+9', 'RND R20', 'L Y+9'], 3, /RND does not fit/);
 bad(['L X+0 Y+0 RL', 'L X+9', 'RND R2'], 3, /no following contour element/);
@@ -287,7 +288,8 @@ rejects(whole({Q15: 2}), DEF, /Q15 must be -1, 0 or 1/, 'Q15');
 rejects(whole({Q446: 0}), DEF, /Q446 must be within/, 'Q446');
 rejects(whole({Q7: undefined}), DEF, /missing required parameter Q7/, 'Q7 missing');
 rejects(whole({Q18: 99}), CALL, /Q18 = 99 is not in the tool table/, 'Q18 unknown');
-rejects(whole({Q3: -5}), CALL, /must be greater than 0/, 'Q3 removes the tool radius');
+// N-13: Q3 may take away the tool radius (center on the contour) and more (other side).
+assert.deepStrictEqual(messages(run(whole({Q3: -5})).checks, 'err'), [], 'Q3 removes the tool radius');
 rejects(start(28) + LABEL + def(25) + 'CYCL CALL' + end(['L X-8 Y-8 RL', 'L X+8', 'L Y+8', 'L X-8', 'L Y-8']), CALL, /does not fit anywhere/, 'tool too large');
 rejects(whole({}, ['L X-20 Y-20 RL', 'L X+20 Z-5']), 'L X+20 Z-5', /spindle axis Z/, 'Z in the contour');
 rejects(start() + LABEL + def(270) + def(25) + 'CYCL CALL' + end(), SQUARE[0], /must not contain RL or RR/, '270 and RL');

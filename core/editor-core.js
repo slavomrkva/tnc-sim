@@ -528,7 +528,7 @@ function formatBlockNum(n){
 }
 
 function _progFileName(code){
-  var m = code.match(/^\s*\d*\s*BEGIN PGM (\S+)/im);
+  var m = code.match(/^\s*\d*\s*BEGIN PGM (\S.*?)[ \t]+(?:MM|INCH)\b/im) || code.match(/^\s*\d*\s*BEGIN PGM (\S+)/im);
   return m ? m[1] + '.H' : 'program.H';
 }
 

@@ -18,7 +18,7 @@ var COMPAT_DATA_CYCLES = {9:'DWELL TIME', 11:'SCALING', 13:'ORIENTATION', 19:'WO
 // Machining cycles without a simulation: CYCL CALL, M99 and M89 then run nothing.
 var COMPAT_SKIPPED_CYCLES = (function(){
   var out = {};
-  ('1 2 3 4 5 6 12 15 16 17 18 27 28 29 39 202 204 210 211 212 213 214 215 224 225 230 231 238 241 254 258 262 263 264 265 267 ' +
+  ('1 2 3 4 5 6 12 15 16 17 18 27 28 29 30 39 202 204 210 211 212 213 214 215 224 225 230 231 238 241 254 258 262 263 264 265 267 ' +
    '272 273 274 275 276 277 286 287 291 292 1000 1001 1002 1010 1015 1016 1017 1018 1021 1025').split(' ')
     .forEach(function(n){ out[n] = true; });
   return out;
@@ -64,6 +64,12 @@ function compatSplitRow(text){
   return {code: text, comment: ''};
 }
 
+// Blocks that may be continued with "~" (cycles, probes, PLANE and FUNCTION read their rows themselves).
+// A paraxial positioning block has no L: "Z+50 R0 FMAX M3".
+var AXIS_BLOCK = /^I?[XYZ][+-]?(?:\d+(?:\.\d*)?|Q[LR]?\d+)(?: I?[XYZ][+-]?(?:\d+(?:\.\d*)?|Q[LR]?\d+))*(?: (?:R0|RL|RR|FMAX|FAUTO|F\+?(?:\d+(?:\.\d*)?|Q[LR]?\d+)|M\d+))*$/;
+var CONTINUED_BLOCK = /^\/? ?(?:LN?|C|CC|CR|CT|LP|CP|APPR|DEP|RND|CHF|TOOL (?:CALL|DEF)|BLK FORM|CYCL CALL|CALL LBL|FN \d+ ?:|M\d+|F(?:LT?|CT?|POL))(?=\s|\d|:|$)/;
+var BLOCK_START = /^(?:\/|\*|BEGIN PGM|END PGM|LN?|C|CC|CR|CT|LP|CP|APPR|DEP|RND|CHF|TOOL|BLK|CYCL|CALL|LBL|FN|FUNCTION|PLANE|TCH|TRANS|STOP|Q[LRS]?\d+ ?=)(?=\s|\d|:|$)|^Q[LRS]?\d+ ?=/;
+
 function adaptProgram(source){
   var lines = String(source).split('\n'), notes = [], cylinder = null;
   var result = {code: source, notes: notes, cylinder: null, labelNumbers: {}, unknownValues: false, lostContourLine: -1};
@@ -93,6 +99,24 @@ function adaptProgram(source){
     }
     return i;
   }
+  function joinContinuation(line){
+    var row = rows[line];
+    while(line + 1 < rows.length){
+      var inCode = /~\s*$/.test(row.code), next = null, k = line + 1;
+      if(!inCode && !/~\s*$/.test(row.comment)) return;
+      while(k < rows.length && !rows[k].u) k++; // rows that were joined, and comments
+      if(k < rows.length) next = rows[k];
+      // A comment may end with "~" by chance: then the next row is a block of its own.
+      if(!next || (!inCode && BLOCK_START.test(next.u)) || /^(?:END PGM|LBL)\b/.test(next.u)){
+        if(inCode) put(line, row.code.replace(/\s*~\s*$/, ''));
+        return;
+      }
+      var tail = next.comment;
+      put(line, row.code.replace(/\s*~\s*$/, '').replace(/\s+$/, '') + ' ' + next.code.trim());
+      row.comment = /~\s*$/.test(tail) ? ';~' : '';
+      empty(k);
+    }
+  }
   function zeroValues(list){
     return list.length > 0 && list.every(function(v){ return /^[+-]?\d+(?:\.\d*)?$/.test(v) && parseFloat(v) === 0; });
   }
@@ -120,12 +144,19 @@ function adaptProgram(source){
     if(shift) shifts = Math.max(shifts, Math.abs(parseFloat(shift[1])));
   });
 
+  var activeTool = 0; // of the last TOOL CALL with a number
   for(var i = 0; i < rows.length; i++){
     var row = rows[i];
     if(!row.u) continue;
+    // Decimal comma of older controls and CAM systems: "C X120,871 Y284 DR-".
+    if(/\d,\d/.test(row.u) && !/^(?:BEGIN|END) PGM\b/.test(row.u))
+      put(i, row.code.split('"').map(function(part, k){ return k % 2 ? part : part.replace(/(\d),(?=\d)/g, '$1.'); }).join('"'));
     // Some CAM systems write whole numbers as "X-94." and "DL0.".
     if(/\d\.(?=\s|~|$)/.test(row.u) && !/^(?:BEGIN|END) PGM\b/.test(row.u))
       put(i, row.code.split('"').map(function(part, k){ return k % 2 ? part : part.replace(/(\d)\.(?=\s|~|$)/g, '$1'); }).join('"'));
+
+    // "~" at the end of a row that is no cycle: the block goes on in the next row.
+    if(CONTINUED_BLOCK.test(row.u)) joinContinuation(i);
 
     // Structure items are comments, "/" hides a block only while the skip function is on.
     if(/^\*/.test(row.u)){ empty(i); continue; }
@@ -133,6 +164,11 @@ function adaptProgram(source){
       put(i, row.code.replace(/^(\s*)\/\s*/, '$1'));
       note(i, 'Hidden block "/" is executed, as with the block skip function switched off', true);
       if(!row.u) continue;
+    }
+
+    if(AXIS_BLOCK.test(row.u)){
+      put(i, row.code.replace(/^\s*/, '$&L '));
+      note(i, 'Block without a path function \u2014 read as the straight line L', true);
     }
 
     if(row.code.indexOf('"') >= 0){
@@ -241,7 +277,7 @@ function adaptProgram(source){
         if(parseFloat(m[5]) > 0) note(i, 'BLK FORM CYLINDER: the inner bore is not simulated, the blank is solid');
         empty(i);
       }
-    } else if((m = u.match(/^BLK FORM (ROTATION(?= Z\b)|FILE)\b/))){
+    } else if((m = u.match(/^BLK FORM (ROTATION(?= Z\b)|CYLINDER [XY](?=\s|$)|FILE)\b/))){
       note(i, 'BLK FORM ' + m[1] + ' is not simulated \u2014 only the tool path is shown');
       emptyContinuation(i); empty(i);
 
@@ -331,11 +367,16 @@ function adaptProgram(source){
       u = u.replace(dr2[0], '');
     }
     // Cutting speed instead of a speed (KT p. 126): S = 1000 * vc / (pi * D).
-    var vc = u.match(/\sS?\s*\(?\s*VC\s*=?\s*(\d+(?:\.\d+)?)\s*\)?/);
+    // Without a tool number it changes the speed of the active tool.
+    var number = u.match(/^TOOL CALL (\d+)/), vc = u.match(/\sS?\s*\(?\s*VC\s*=?\s*(\d+(?:\.\d+)?)\s*\)?/);
+    if(number) activeTool = parseInt(number[1], 10);
     if(vc){
-      var number = u.match(/^TOOL CALL (\d+)/), known = number && typeof getToolByNum === 'function' ? getToolByNum(parseInt(number[1], 10)) : null;
+      var known = activeTool && typeof getToolByNum === 'function' ? getToolByNum(activeTool) : null;
       var speed = known && known.R > 0.01 ? Math.round(1000 * parseFloat(vc[1]) / (Math.PI * 2 * known.R)) : 0;
       u = u.replace(vc[0], speed ? ' S' + speed : '');
+      if(!speed) note(line, 'S(VC=' + vc[1] + '): the spindle speed is unknown \u2014 ' +
+        (activeTool ? 'T' + activeTool + ' has no radius in the Tool Table' : 'no tool is active'), true);
+      if(/^TOOL CALL(?: Z)?$/.test(u)){ empty(line); return; }
     }
     if(u !== row.u) put(line, u);
   }
@@ -474,11 +515,25 @@ function guessToolGeometry(text){
   return out;
 }
 
+// Tools (as "T5" or by name) that run a pocket cycle with helical or reciprocating
+// plunging Q366 = 1 or 2: it needs the angle ANGLE of the tool table.
+function obliquePlungeCalls(lines){
+  var out = {}, tool = '', oblique = false;
+  lines.forEach(function(line){
+    var code = compatSplitRow(line).code.toUpperCase(), m;
+    if((m = code.match(/^\s*\/?\s*TOOL\s+CALL\s+(?:"([^"]*)"|(\d+))/))) tool = m[2] !== undefined ? 'T' + parseInt(m[2], 10) : compatToolName(m[1]);
+    else if((m = code.match(/^\s*CYCL\s+DEF\s+(\d+)/)) && !/^(?:7|8|10|220|221|247)$/.test(m[1])) oblique = false;
+    if((m = code.match(/\bQ366\s*=\s*\+?(\d)/))){ oblique = m[1] === '1' || m[1] === '2'; if(oblique && tool) out[tool] = true; }
+    if(oblique && tool && /\bCYCL\s+CALL\b|\bM(?:89|99)\b/.test(code)) out[tool] = true;
+  });
+  return out;
+}
+
 // Tools that the program calls and the table does not have, in program order:
 // {number|null, name, line, guess}. Reads the text only (NOTES rule 16).
 function missingProgramTools(code, library){
   var lines = String(code).split('\n').map(function(l){ return l.replace(/^[ \t]*\d+[ \t]+(?=[A-Za-z;*\/])/, ''); });
-  var out = [], seen = {};
+  var out = [], seen = {}, plunging = obliquePlungeCalls(lines);
   function known(number, name){
     return library.some(function(t){ return number !== null ? t.T === number : compatToolName(t.NAME) === compatToolName(name); });
   }
@@ -490,9 +545,14 @@ function missingProgramTools(code, library){
     if(number === 0 || !key || seen[key] || known(number, name)) return;
     seen[key] = true;
     // The name first, then comments that belong to the call, then a tool list.
+    // A comment with the number of another tool ("; T15 D=12") describes that one.
     var texts = [name, compatSplitRow(line).comment], k;
-    for(k = at - 1; k >= 0 && k >= at - 4 && /^\s*(?:[;*].*)?$/.test(lines[k]); k--) texts.push(lines[k]);
-    for(k = at + 1; k < lines.length && k <= at + 2 && /^\s*[;*]/.test(lines[k]); k++) texts.push(lines[k]);
+    var add = function(text){
+      var other = text.toUpperCase().match(/\bT\s*0*(\d+)(?![\d.])/);
+      if(!other || (number !== null ? +other[1] === number : compatToolName(text).indexOf(key) >= 0)) texts.push(text);
+    };
+    for(k = at - 1; k >= 0 && k >= at - 4 && /^\s*(?:[;*].*)?$/.test(lines[k]); k--) add(lines[k]);
+    for(k = at + 1; k < lines.length && k <= at + 2 && /^\s*[;*]/.test(lines[k]); k++) add(lines[k]);
     if(number !== null) lines.forEach(function(other){
       if(new RegExp('^\\s*[;*].*\\bT\\s*0*' + number + '(?!\\d)', 'i').test(other)) texts.push(other.replace(new RegExp('\\bT\\s*0*' + number + '(?!\\d)', 'i'), ' '));
     });
@@ -505,6 +565,7 @@ function missingProgramTools(code, library){
       if(!guess.angle) guess.angle = g.angle;
     });
     var label = name || (texts[1] || texts[2] || '').replace(/^[\s;*-]+/, '');
+    guess.plunge = !!plunging[key];
     out.push({number: number, name: name, label: label.trim(), line: at, guess: guess});
   });
   return out;
@@ -513,12 +574,13 @@ function missingProgramTools(code, library){
 // A complete tool table entry. type is MILL, DRILL, COUNTERSINK or TAP. A spot
 // drill or chamfer mill becomes a 90 degree DRILL: like T9 it keeps its real
 // radius, which a table COUNTERSINK (R at the tip) does not have.
-function compatToolEntry(number, name, type, diameter, corner, angle, pitch){
+// plunge: a mill that the program lets plunge obliquely gets 5 degrees.
+function compatToolEntry(number, name, type, diameter, corner, angle, pitch, plunge){
   var r = diameter / 2, tap = type === 'TAP';
   // Long cutting edge: nobody measured it, so it must not cause shank warnings.
   var length = Math.min(300, Math.max(100, Math.ceil(diameter * 6)));
   return normalizeImportedTool({T: number, TYPE: type === 'MILL' ? 'MILL' : 'DRILL', NAME: compatToolName(name).slice(0, 32) || 'TOOL_' + number,
     L: length, R: r, R2: type === 'MILL' ? Math.min(corner || 0, r) : 0, CUT: 2, RCUTS: tap ? 0 : 2, LCUTS: Math.floor(length * 0.7),
-    ANGLE: 0, T_ANGLE: type === 'MILL' || tap ? 0 : (angle || (type === 'COUNTERSINK' ? 90 : 118)), PITCH: pitch || 0,
+    ANGLE: type === 'MILL' && plunge ? 5 : 0, T_ANGLE: type === 'MILL' || tap ? 0 : (angle || (type === 'COUNTERSINK' ? 90 : 118)), PITCH: pitch || 0,
     DOC: 'Added on import'});
 }

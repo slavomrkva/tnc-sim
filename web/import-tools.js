@@ -28,7 +28,7 @@ function importToolEntries(rows, library){
     var g = r.missing.guess;
     // Without a name in the program the comment names the tool, if it is short.
     var name = r.missing.name || (/^[\w .,+-]{1,32}$/.test(r.missing.label) ? r.missing.label : r.type + '_D' + r.diameter);
-    var entry = compatToolEntry(number, name, r.type, r.diameter, r.corner, g.angle, g.pitch);
+    var entry = compatToolEntry(number, name, r.type, r.diameter, r.corner, g.angle, g.pitch, g.plunge);
     next.push(entry); added.push(entry);
   });
   if(next.length > 30) throw new Error(_importT('import.toolsFull', 'The tool table would have more than 30 tools. Delete unused ones first.'));

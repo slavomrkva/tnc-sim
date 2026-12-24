@@ -194,7 +194,7 @@ rejects(start() + def(252, {Q223: 10.5, Q368: 0.5}) + call(), call(), /too large
 rejects(start() + def(253, {Q219: 9}) + call(), call(), /too large for Q219/, '253 narrower than the tool');
 rejects(start() + def(253, {Q218: 12}) + call(), call(), /Q218 must not be smaller/, '253 shorter than wide');
 rejects(start() + def(251, {Q220: 11}) + call(), call(), /corner radius Q220 is larger/, '251 corner radius');
-rejects(start() + def(251, {Q369: 12}) + call(), call(), /Q369 must be smaller than the depth/, '251 floor allowance');
+rejects(start() + def(251, {Q369: 13}) + call(), call(), /Q369 must not be greater than the depth/, '251 floor allowance (N-32: equal is allowed)');
 ok(start() + def(251, {Q220: 3}) + call(), '251 sharp corner', [/corners get 5 mm/]);
 
 // ---------------------------------------------------------- input ranges (pp. 182-199)

@@ -94,8 +94,10 @@ parameterCases.forEach(text => {
 // Valid standalone functions are accepted; block-specific cycle calls are not.
 assert.strictEqual(errors(body('M1')).length,0,'standalone M1 is valid syntax');
 assert.strictEqual(errors(body('M6')).length,0,'standalone M6 is valid syntax');
-assert.ok(errors(body('M99')).some(problem => /end of a positioning block/.test(problem.msg)),
-  'standalone M99 reports the documented placement rule');
+assert.ok(errors(body('M89')).some(problem => /end of a positioning block/.test(problem.msg)),
+  'standalone M89 reports the documented placement rule');
+assert.ok(errors(body('M99')).some(problem => /M99 without a defined cycle/.test(problem.msg)),
+  'standalone M99 is a cycle call (Klartext p. 402) and needs a cycle');
 
 // End-effective program-control functions take effect after the positioning move.
 {

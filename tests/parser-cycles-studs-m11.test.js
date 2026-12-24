@@ -295,9 +295,9 @@ for(const [num, changes, expected] of [
   assert.ok(messages(run(start() + def(256, {Q439: 0}) + call()).checks, 'warn').some(m => /Q439 is no parameter of this cycle/.test(m)), 'A2-2: 256 Q439');
   ok(start() + def(257, {Q206: 'FMAX', Q207: 'AUTO'}) + call(), '257 FMAX plunge, AUTO milling');
 }
-{ // The allowance for floor must be smaller than the depth (tool-independent, at the call).
-  const r = run(start() + def(256, {Q369: 12}) + call());
-  assert.ok(messages(r.resultProblems, 'err').some(m => /Q369 must be smaller than the depth/.test(m)));
+{ // The allowance for floor must not be greater than the depth (N-32) (tool-independent, at the call).
+  const r = run(start() + def(256, {Q369: 13}) + call());
+  assert.ok(messages(r.resultProblems, 'err').some(m => /Q369 must not be greater than the depth/.test(m)));
   assert.ok(r.sub.every(s => s.rapid || s.to.z > 20));
 }
 

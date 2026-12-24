@@ -425,8 +425,10 @@ assert.ok(!valErrors('PLANE RESET').length, 'PLANE RESET is only a warning (impo
   assert.ok(H.validate(standaloneM6).some(p=>p.sev==='warn'&&/does not perform.*tool change/i.test(p.msg)),
     'validator discloses that the machine-specific M6 tool change is only partially simulated');
 }
-mustError('M99', /must be programmed at the end of a positioning block/,
-  'validator reports the documented positioning-block requirement for M99');
+// M99 may stand alone (Klartext p. 402, see real-program-blocks.test.js), M89 may not.
+mustError('M89', /must be programmed at the end of a positioning block/,
+  'validator reports the documented positioning-block requirement for M89');
+mustError('M99', /M99 without a defined cycle/, 'M99 alone needs a cycle');
 assert.ok(H.validate(H.program('L X+10 Y+0 A+45 F500')).some(p=>p.sev==='warn'&&p.ignored&&/Rotary axes/.test(p.msg)),
   'ignored rotary axes are a warning');
 mustError('L X+ Y+5 F500', /Malformed/, 'validator rejects incomplete coordinates');

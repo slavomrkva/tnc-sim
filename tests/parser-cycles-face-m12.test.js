@@ -106,7 +106,7 @@ const path2 = segments => segments.map(s => [+s.to.x.toFixed(4), +s.to.y.toFixed
     const first = s.findIndex(seg => seg.to.x === end && seg.to.y === -30 && seg.to.z === 16);
     assert.deepStrictEqual(path2(s.slice(first + 1, first + 5)), [[end, -30, 'R'], [-47, -25, 'R'], [-47, -25, 750], [end, -25, 500]],
       `Q389=${strategy}: up, back at FMAX, down at Q253`);
-    near(s[first + 1].to.z, 18, `Q389=${strategy}: Q200 above the infeed`);
+    near(s[first + 1].to.z, 22, `Q389=${strategy}: Q200 above the level before, the next paths still stand there (N-15)`);
     near(s[first + 3].to.z, 16, `Q389=${strategy}: back at the infeed`);
   }
 }
@@ -291,7 +291,7 @@ const path2 = segments => segments.map(s => [+s.to.x.toFixed(4), +s.to.y.toFixed
   rejects(start() + def(233, {Q207: 'FMAX'}) + call(), 'Q207=FMAX ;TEXT', /FMAX is not supported/, 'FMAX in Q207');
   rejects(start() + def(233, {Q202: 'FAUTO'}) + call(), 'Q202=FAUTO ;TEXT', /AUTO is not supported/, 'FAUTO in Q202');
   // Checks that need the tool or the call stand at the calling block, as for the pockets.
-  rejects(start() + def(233, {Q369: 8}) + call(), call(), /Q369 must be smaller than the depth/, 'allowance as deep as the surface');
+  rejects(start() + def(233, {Q369: 8.5}) + call(), call(), /Q369 must not be greater than the depth/, 'allowance deeper than the surface (N-32: equal is allowed)');
   rejects(start() + def(233, {Q347: 1, Q349: -1, Q218: 8}) + call(), call(), /too large for the surface between the limits/, 'tool between two walls');
   // FMAX and FAUTO where the manual allows them (pp. 232, 480).
   for(const num of [232, 233]){
@@ -406,8 +406,8 @@ const exact = (label, ...rest) => assert.deepStrictEqual(mill(label, ...rest), {
 const AREA = [-40, -30, 20, -10], OPEN = [12, 5, 12, 5], OPEN_Y = [5, 12, 5, 12];
 exact('233 Q389=0', 233, {}, {surface: AREA, margin: OPEN});
 exact('233 Q389=1', 233, {Q389: 1, Q370: 1.9}, {surface: AREA, margin: OPEN});
-// Q389=2/3 go back at FMAX Q200 above the current infeed (p. 227): with Q200 below
-// the infeed of 4 that rapid runs through the next, still uncut row.
+// Q389=2/3 go back at FMAX Q200 above the level before (N-15), so also with Q200
+// below the infeed of 4 the rapid stays clear of the next, still uncut row.
 exact('233 Q389=2', 233, {Q389: 2, Q369: 0.4, Q200: 5}, {surface: AREA, margin: OPEN});
 exact('233 Q389=3 along Y', 233, {Q389: 3, Q350: 2, Q200: 5}, {surface: AREA, margin: OPEN_Y});
 exact('233 Q389=4 largest overlap', 233, {Q389: 4, Q370: 1.9999}, {surface: AREA, margin: OPEN});
@@ -424,8 +424,8 @@ exact('233 Q389=2 between walls, finished', 233, {Q389: 2, Q347: -1, Q348: 1, Q2
 // The tool plunges R + Q357 beside the surface, on its open side (here +Y).
 exact('233 wall at +X, negative sides (start corner at the wall)', 233, {Q367: 0, Q218: -60, Q219: -20, Q347: 1}, {surface: [-70, -40, -10, -20], margin: [12, 5, 0, 12]});
 exact('233 Q389=3 wall at -Y, Q350=2', 233, {Q389: 3, Q350: 2, Q349: -2, Q220: 2, Q368: 0.4, Q369: 0.2, Q200: 5}, {surface: AREA, margin: [12, 0, 12, 12]});
-assert.throws(() => mill('233 Q389=2 Q200 < infeed', 233, {Q389: 2}, {surface: AREA, margin: OPEN}),
-  /no rapid move through material/, 'Q389=2 with Q200 below the infeed: the FMAX back is a collision');
+exact('233 Q389=2 Q200 < infeed', 233, {Q389: 2}, {surface: AREA, margin: OPEN});
+exact('233 Q389=3 Q200 < infeed, floor allowance', 233, {Q389: 3, Q369: 3, Q200: 1}, {surface: AREA, margin: OPEN});
 // The probe itself must see a face too high, too low, too small or too large.
 const probe = (changes, options) => mill('probe', 233, {}, Object.assign({surface: AREA, margin: OPEN}, options, changes));
 // (the check tolerates 1.5 voxel layers, 1 mm on this blank)

@@ -63,8 +63,12 @@ assert.strictEqual(coordinates(parsed), coordinates(withoutNoop),
   'repeating the endpoint must not change the physical toolpath');
 
 const vertical = code.replace('L Y+95\nL Y+95', 'L Y+95\nL Z-6');
-assert.ok(H.validate(vertical).some(problem => /pure Z move/.test(problem.msg)),
-  'a real Z move with active RL must still be diagnosed');
+// The tool plunges beside the contour (official program 2070, see
+// real-program-contours.test.js); only the start of RL/RR needs an XY move.
+assert.ok(!H.validate(vertical).some(problem => /pure Z move/.test(problem.msg)),
+  'a Z move with active RL is a plunge beside the contour');
+assert.ok(H.validate(code.replace('L Y+95\nL Y+95', 'L Y+95 R0\nL Z-6 RL')).some(problem => /pure Z move/.test(problem.msg)),
+  'RL that starts with a Z move must still be diagnosed');
 
 // Keep detecting an intersection introduced by compensation when the nominal
 // contour has no corresponding crossing or retrace.
