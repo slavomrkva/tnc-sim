@@ -3,7 +3,7 @@
 // timestamp. Set `mergedAt` to the real production merge time when merged.
 var WHATS_NEW_RELEASE = {
   // The popup shows no version number; About is the single place for it.
-  mergedAt: '2026-11-19T15:50:00Z',
+  mergedAt: '2026-12-24T21:20:00Z',
   visibleDays: 10,
   content: {
     en: {

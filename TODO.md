@@ -6,7 +6,7 @@
 
 ## Open work
 
-- **Owner requests 2026-12-21 (implemented 2026-12-23, not released, awaiting
+- **Owner requests 2026-12-21 (implemented 2026-12-23, released in v1.016, awaiting
   acceptance; web only).** A: status card during a run; B: new mouse/touch icons
   at the bottom right of the 3D view; C: programs of a real TNC 640 load
   (NOTES rule 28). Tested only with programs written from the manuals: try some

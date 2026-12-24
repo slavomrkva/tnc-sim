@@ -17,7 +17,7 @@ const start = Date.parse(release.mergedAt);
 const windowMs = release.visibleDays * 24 * 60 * 60 * 1000;
 
 assert.strictEqual(release.visibleDays, 10, 'the announcement window is exactly 10 days');
-assert.strictEqual(release.mergedAt, '2026-11-19T15:50:00Z', 'announcement uses the actual GitHub merge time');
+assert.strictEqual(release.mergedAt, '2026-12-24T21:20:00Z', 'announcement uses the actual GitHub merge time');
 ['en', 'de'].forEach((lang) => {
   assert.ok(!/\bv?\d+\.\d{3}\b/.test(release.content[lang].meta), `${lang} popup shows no version number`);
 });
