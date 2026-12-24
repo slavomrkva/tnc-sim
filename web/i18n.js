@@ -378,7 +378,7 @@
       'Chamfer size': 'Fasenlänge',
       'Target angle (degrees)': 'Zielwinkel (Grad)',
       'Helix height / tool-axis coordinate': 'Höhe der Schraubenlinie / Koordinate der Werkzeugachse',
-      'Polar radius (mm; omit to keep current radius)': 'Polarradius (mm; leer = aktueller Radius bleibt)',
+      'Polar radius (mm; omit to keep current radius; I toggles IPR)': 'Polarradius (mm; leer = aktueller Radius bleibt; I schaltet auf IPR um)',
       'Safety clearance (mm)': 'Sicherheitsabstand (mm)',
       '2nd safety clearance (mm)': '2. Sicherheitsabstand (mm)',
       'Depth (mm, negative)': 'Tiefe (mm, negativ)',

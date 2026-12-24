@@ -42,6 +42,10 @@ const path = sub => sub.map(s => [s.from.x, s.from.y, s.from.z, s.to.x, s.to.y, 
   equal(['L X+0 Y+0 RL', 'LBL 8', 'L IX+5', 'L IY+5', 'CALL LBL 8 REP2'], ['L X+0 Y+0 RL', 'L X+5', 'L Y+5', 'L X+10', 'L Y+10', 'L X+15', 'L Y+15'], 'program section repeat');
   equal(['L X+0 Y+0 RL', 'CALL LBL 9 REP2', 'L X+0'], ['L X+0 Y+0 RL', 'L X+5', 'L X+10', 'L X+0'], 'a subprogram twice', ['LBL 9', 'L IX+5', 'LBL 0']);
   equal(['L X+0 Y+0 RL', 'FN 9: IF +Q1 EQU +0 GOTO LBL 8', 'L X+30', 'LBL 8', 'L X+5'], ['L X+0 Y+0 RL', 'L X+5'], 'a jump that is taken', [], { 1: 0 });
+  equal(['CC X+0 Y+0', 'L X+10 Y+0 RL', 'LP IPR+5', 'LP IPR-3 IPA+90'], ['CC X+0 Y+0', 'L X+10 Y+0 RL', 'LP PR+15', 'LP PR+12 PA+90'], 'N-36: LP IPR in a contour');
+  bad(['CC X+0 Y+0', 'L X+10 Y+0 RL', 'LP IPR-11'], 3, /PR must not be negative/);
+  bad(['CC X+0 Y+0', 'L X+10 Y+0 RL', 'LP PR+5 IPR+2'], 3, /PR is programmed more than once/);
+  bad(['CC X+0 Y+0', 'LP IPR+10 PA+0 RL', 'L X+5'], 2, /first block must be/);
   bad(['L X+0 Y+0 RL', 'FN 9: IF +Q1 EQU +0 GOTO LBL 7'], 2, /Q1 has no value/);
   bad(['L X+0 Y+0 RL', 'FN 9: IF +0 EQU +0 GOTO LBL 6'], 2, /LBL 6 missing/);
   bad(['L X+0 Y+0 RL', 'CALL LBL Q3'], 2, /Q3 has no value/);

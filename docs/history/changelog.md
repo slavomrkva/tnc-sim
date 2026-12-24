@@ -1473,6 +1473,8 @@ History through v0.845 is preserved in
   `Q122` have values, `QR` without a value is 0 with a warning. A Q assignment
   directly behind a cycle belongs to the program, and a cycle parameter changed
   after the definition counts. `M99` may stand alone in a block.
+- `LP IPR` (incremental polar radius, Klartext p. 91) works in every plane, in contour
+  subprograms and with the I key; `lpRadius()` is the one place that reads PR and IPR.
 - Arcs: the end point of `C` may lie up to 0.016 mm off the circle. `readPole()` and
   `readUprightMove()` give `CC`, `C`, `CP` and `LP` the planes Z/X and Y/Z, without
   helix and RL/RR.

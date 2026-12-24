@@ -78,6 +78,12 @@ const S45 = Math.SQRT1_2;
   assert.ok(flat.every(s => Math.abs(s.to.z) < 1e-9), 'N-4: back in X/Y');
   assert.deepStrictEqual(at(flat[flat.length - 1].to), [-5, 45, 0]);
   assert.strictEqual(r.of('LP IPA+60').length, 1);
+  // N-36: a cone in steps, IPR counts from the current radius in this plane too.
+  const cone = ok('L X+0 Y+5 Z+30 R0 F500\nCC Z+0 X+0\nCP IPA+90 DR+\nLP IPR+5\nCP IPA-90 DR-\nLP IPR-10 IPA+90', 'N-36: IPR in Z/X');
+  assert.deepStrictEqual(at(cone.of('LP IPR+5')[0].to), [35, 5, 0]);
+  assert.deepStrictEqual(at(cone.of('LP IPR-10 IPA+90')[0].from), [0, 5, 35]);
+  assert.deepStrictEqual(at(cone.of('LP IPR-10 IPA+90')[0].to), [25, 5, 0]);
+  fails('L X+0 Y+5 Z+30 R0 F500\nCC Z+0 X+0\nLP IPR-31', /PR must not be negative/, 'N-36: below the pole');
 }
 
 // ── Datum shift, mirroring and rotation move the whole arc ──

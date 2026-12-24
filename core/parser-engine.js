@@ -422,6 +422,14 @@ function poleKnown(pole){
   return pole[axes[0]]!==null&&pole[axes[1]]!==null;
 }
 
+// The polar radius of an LP block: PR counts from the pole, IPR from the last
+// position (Klartext p. 91). Without both the radius stays; null: not known.
+function lpRadius(text,current){
+  var m=text.match(/(?:^|\s)(I?)PR([+-]?\d+\.?\d*)/);
+  if(!m) return current;
+  return !m[1]?parseFloat(m[2]):current===null?null:current+parseFloat(m[2]);
+}
+
 // A C, CP or LP block whose pole lies in the plane Z/X or Y/Z. Returns
 // {errors, to, arc}: to is the end point (null in a faulty block or when the start
 // is not known), arc {pole,r0,r1,a0,sweep} is missing for LP.
@@ -450,9 +458,9 @@ function readUprightMove(kind,text,pole,from){
     out.to=to;
     return out;
   }
-  var pr=value('PR'), pa=value('PA'), ipa=value('IPA');
+  var pr=kind==='LP'?lpRadius(text,known?r0:null):null, pa=value('PA'), ipa=value('IPA');
   if(pa!==null&&ipa!==null) return fail(kind+' may contain PA or IPA, not both');
-  if(kind==='LP'&&pr===null&&pa===null&&ipa===null) return fail('LP block has no polar end point');
+  if(kind==='LP'&&!/(?:^|\s)I?P[RA][+-]?\d/.test(text)) return fail('LP block has no polar end point');
   if(pr!==null&&pr<0) return fail('Polar radius PR must not be negative');
   if(kind==='CP'&&ipa!==null&&!(ipa*dir>1e-12)) return fail('For incremental CP, IPA must be non-zero and have the same sign as DR');
   if(!known&&(kind==='CP'||pr===null||pa===null)) return out;
@@ -1670,7 +1678,7 @@ function validateProgram(code, liveEdit){
       else if(/^LEN[+-]?\d/.test(token)){ key='length'; label='length LEN'; }
       else if(/^CCA[+-]?\d/.test(token)){ key='center-angle'; label='center angle CCA'; }
       else if(/^LIN_[XYZABC][+-]?\d/.test(token)){ key='linear-superposition'; label='linear superposition'; }
-      else if(/^PR[+-]?\d/.test(token)){ key='polar-radius'; label='polar radius PR'; }
+      else if(/^I?PR[+-]?\d/.test(token)){ key='polar-radius'; label='polar radius PR/IPR'; }
       else if(/^(?:PA|IPA)[+-]?\d/.test(token)){ key='polar-angle'; label='polar angle PA/IPA'; }
       if(!key) continue;
       if(seen[key]) probs.push({line:line,sev:'err',msg:'Ambiguous block \u2014 '+label+' is programmed more than once'});
@@ -2601,7 +2609,7 @@ function validateProgram(code, liveEdit){
       var _lpMInfo=analyzeMFunctionTail(toks,1), _lpMotionTokens=_lpMInfo.motionTokens;
       var _lpMotion=_lpMotionTokens.join(' '), _lpEmbeddedMs=_lpMInfo.codes;
       validateMTail(_lpMInfo,srcI,'positioning');
-      rejectUnknownTokens(_lpMotionTokens,1,[/^PR[+-]?\d+(?:\.\d+)?$/, /^(?:PA|IPA)[+-]?\d+(?:\.\d+)?$/, /^(?:FMAX|FAUTO|F\+?\d+(?:\.\d+)?)$/, /^(?:RL|RR|R0)$/],srcI);
+      rejectUnknownTokens(_lpMotionTokens,1,[/^I?PR[+-]?\d+(?:\.\d+)?$/, /^(?:PA|IPA)[+-]?\d+(?:\.\d+)?$/, /^(?:FMAX|FAUTO|F\+?\d+(?:\.\d+)?)$/, /^(?:RL|RR|R0)$/],srcI);
       rejectDuplicateFields(_lpMotionTokens,1,srcI);
       validatePositioningFeed(_lpMotionTokens,srcI);
       applyValidatorMStart(_lpEmbeddedMs);
@@ -2617,7 +2625,7 @@ function validateProgram(code, liveEdit){
         continue;
       }
       noteUprightCorner(srcI,false);
-      var _vpr=_lpMotion.match(/(?:^|\s)PR([+-]?\d+\.?\d*)/);
+      var _vpr=_lpMotion.match(/(?:^|\s)I?PR([+-]?\d+\.?\d*)/), _vResolvedR=lpRadius(_lpMotion,null);
       var _vpa=_lpMotion.match(/(?:^|\s)PA([+-]?\d+\.?\d*)/);
       var _vipa=_lpMotion.match(/(?:^|\s)IPA([+-]?\d+\.?\d*)/);
       if(_vpa&&_vipa) probs.push({line:srcI,sev:'err',msg:'LP may contain PA or IPA, not both'});
@@ -2625,18 +2633,18 @@ function validateProgram(code, liveEdit){
       if(valCCX!==null&&valCCY!==null){
         var _vcurR=(valLastX!==null&&valLastY!==null)?Math.hypot(valLastX-valCCX,valLastY-valCCY):null;
         var _vcurA=(valLastX!==null&&valLastY!==null)?Math.atan2(valLastY-valCCY,valLastX-valCCX):null;
-        var _vResolvedR=_vpr?parseFloat(_vpr[1]):_vcurR;
+        _vResolvedR=lpRadius(_lpMotion,_vcurR);
         var _vResolvedA=_vpa?parseFloat(_vpa[1])*Math.PI/180:(_vipa&&_vcurA!==null?_vcurA+parseFloat(_vipa[1])*Math.PI/180:_vcurA);
-        if(_vResolvedR===null) probs.push({line:srcI,sev:'err',msg:'LP without PR requires a preceding polar position'});
+        if(_vResolvedR===null) probs.push({line:srcI,sev:'err',msg:'LP without absolute PR requires a preceding polar position'});
         if(_vResolvedA===null) probs.push({line:srcI,sev:'err',msg:'LP without absolute PA requires a preceding polar position'});
-        if(_vResolvedR!==null&&_vResolvedA!==null){
+        if(_vResolvedR!==null&&_vResolvedR>=0&&_vResolvedA!==null){
           var _voldPX=valLastX,_voldPY=valLastY;
           valLastX=valCCX+_vResolvedR*Math.cos(_vResolvedA);
           valLastY=valCCY+_vResolvedR*Math.sin(_vResolvedA);
           if(_voldPX===null||_voldPY===null||Math.hypot(valLastX-_voldPX,valLastY-_voldPY)>1e-9) valHasXYTangent=true;
         }
       }
-      if(_vpr&&parseFloat(_vpr[1])<0) probs.push({line:srcI,sev:'err',msg:'Polar radius PR must not be negative'});
+      if(_vpr&&_vResolvedR<0) probs.push({line:srcI,sev:'err',msg:'Polar radius PR must not be negative'});
       validateFirstPositioningMove(srcI,!!(_vpr||_vpa||_vipa),/\bFMAX\b/.test(_lpMotion));
       validateCycleCallByM(_lpEmbeddedMs,srcI);
       applyValidatorMEnd(_lpEmbeddedMs);
@@ -5190,14 +5198,14 @@ function parseProgramBounded(code){
       if(finishMControlBlock(_mCodesC,srcLineI)) break;
     }
     else if(line.indexOf('LP')===0){
-      // LP PR+30 PA+45 / LP IPA+60 — linear polar move. Omitted
+      // LP PR+30 PA+45 / LP IPR+5 IPA+60 — linear polar move. Omitted
       // coordinates retain the current polar radius/angle, as on TNC 640.
       blockIndex++;
       var _lpCore=positioningTextBeforeM(line), _mCodesLP=embeddedMCodes(line);
       applyKnownMStart(_mCodesLP);
       var _callCycleLP=cycleCallForMCodes(_mCodesLP);
       var _lpFeedState=beginPositioningFeed(_lpCore);
-      var pr=_lpCore.match(/(?:^|\s)PR([+-]?\d+\.?\d*)/);
+      var pr=_lpCore.match(/(?:^|\s)I?PR([+-]?\d+\.?\d*)/);
       var pa=_lpCore.match(/(?:^|\s)PA([+-]?\d+\.?\d*)/);
       var ipa=_lpCore.match(/(?:^|\s)IPA([+-]?\d+\.?\d*)/);
       var fm=_lpCore.match(/\bF\+?(\d+\.?\d*)/); if(fm) feed=parseFloat(fm[1]);
@@ -5210,7 +5218,7 @@ function parseProgramBounded(code){
       if((pr||pa||ipa) && ccx!==null && ccy!==null){
         var curRad=Math.hypot(pos.x-ccx,pos.y-ccy);
         var curAng=Math.atan2(pos.y-ccy,pos.x-ccx);
-        var rad=pr?parseFloat(pr[1]):curRad;
+        var rad=lpRadius(_lpCore,curRad);
         var ang=pa?parseFloat(pa[1])*Math.PI/180:(ipa?curAng+parseFloat(ipa[1])*Math.PI/180:curAng);
         if(rad<0){
           pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:'Polar radius PR must not be negative \u2014 LP block rejected'});
@@ -6007,7 +6015,7 @@ function slContourFlow(lines,range,q,err){
 
 // What a contour block may hold: the token checks of the program run (rejectUnknownTokens).
 var SL_CONTOUR_TOKENS=(function(){
-  var xy='I?[XY][+-]?\\d+(?:\\.\\d+)?', n='[+-]?\\d+(?:\\.\\d+)?', dr='DR[+-]', rc='RL|RR|R0', all={L:[xy,rc],LP:['(?:PR|I?PA)'+n,rc],
+  var xy='I?[XY][+-]?\\d+(?:\\.\\d+)?', n='[+-]?\\d+(?:\\.\\d+)?', dr='DR[+-]', rc='RL|RR|R0', all={L:[xy,rc],LP:['I?P[RA]'+n,rc],
     C:[xy,dr,rc],CP:['I?PA'+n,dr,rc],CR:[xy,'R'+n,dr,rc],CT:[xy,rc],CC:[xy],RND:['R\\+?\\d+(?:\\.\\d+)?'],CHF:['\\+?\\d+(?:\\.\\d+)?']};
   for(var k in all) all[k]=new RegExp('^(?:'+all[k].join('|')+')$');
   return all;
@@ -6221,8 +6229,8 @@ function slContourFromLabels(lines,label,qVars,pocket){
       addLine(point(ix!==null?pos.x+ix:(ax!==null?ax:pos.x),iy!==null?pos.y+iy:(ay!==null?ay:pos.y)),li,'L');
     } else if(head==='LP'){
       if(!cc){ err(li,'LP needs a pole CC'); continue; }
-      var lpr=value(u,'PR'), lpa=value(u,'PA'), lipa=value(u,'IPA');
-      var rad=lpr!==null?lpr:Math.hypot(pos.x-cc.x,pos.y-cc.y);
+      var lpa=value(u,'PA'), lipa=value(u,'IPA');
+      var rad=lpRadius(u,Math.hypot(pos.x-cc.x,pos.y-cc.y));
       var ang=lpa!==null?lpa*Math.PI/180:Math.atan2(pos.y-cc.y,pos.x-cc.x)+(lipa!==null?lipa*Math.PI/180:0);
       if(rad<0){ err(li,'the polar radius PR must not be negative'); continue; }
       addLine(point(cc.x+rad*Math.cos(ang),cc.y+rad*Math.sin(ang)),li,'LP');

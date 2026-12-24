@@ -465,7 +465,8 @@ polar/tool-axis helix.
 - Attempt 2 implemented the locally stored TNC 640 semantics: `CC IX/IY`
   relative to the last tool position, omitted modal LP radius/angle, `LP IPA`,
   and `CP IPA` with simultaneous `IZ`, preserved revolutions and matching
-  IPA/DR direction. Unsupported `IPR` remains rejected.
+  IPA/DR direction. Unsupported `IPR` remains rejected
+  (corrected 2026-12-24: `LP IPR` is valid Klartext, manual p. 91, and works since v1.016).
 - Focused editor/parser tests, both complete suites, JavaScript syntax checks
   and the 38-case cross-repository cutting reference passed.
 

@@ -168,7 +168,7 @@ function fieldAllowsIncremental(builderKey, field){
   if(builderKey==='L') return /^[XYZABC]$/.test(p);
   if(/^CC?$/.test(builderKey)) return /^[XYZ]$/.test(p);
   if(/^C[RT]$/.test(builderKey)) return /^[XY]$/.test(p);
-  if(builderKey==='P') return p==='PA';
+  if(builderKey==='P') return p==='PR'||p==='PA';
   if(builderKey==='CP') return p==='PA'||p==='Z';
   if(/^APPR (?:LT|LN|CT|LCT)$/.test(builderKey)) return /^[XYZ]$/.test(p);
   if(/^APPR P(?:LT|LN|CT|LCT)$/.test(builderKey)) return p==='PA'||p==='Z';
@@ -205,7 +205,7 @@ function toggleIncrementalToken(){
   if(/^L\b/i.test(trimmed)) coordRe=/\bI?[XYZABC][+\-]?\d+(?:\.\d+)?/gi;
   else if(/^CC?\b/i.test(trimmed)) coordRe=/\bI?[XYZ][+\-]?\d+(?:\.\d+)?/gi;
   else if(/^C[RT]\b/i.test(trimmed)) coordRe=/\bI?[XY][+\-]?\d+(?:\.\d+)?/gi;
-  else if(/^LP\b/i.test(trimmed)) coordRe=/\bI?PA[+\-]?\d+(?:\.\d+)?/gi;
+  else if(/^LP\b/i.test(trimmed)) coordRe=/\bI?P[RA][+\-]?\d+(?:\.\d+)?/gi;
   else if(/^CP\b/i.test(trimmed)) coordRe=/\b(?:I?PA|I?Z)[+\-]?\d+(?:\.\d+)?/gi;
   else return;
 

@@ -93,9 +93,12 @@ context.toggleIncrementalToken();
 assert.match(codeEl.value, /\bIPA\+45\b/, 'I changes PA to documented IPA');
 
 context.selectField(0);
-const beforePr=codeEl.value;
 context.toggleIncrementalToken();
-assert.strictEqual(codeEl.value,beforePr,'ordinary LP radius must not be changed to unsupported IPR');
+assert.match(codeEl.value, /\bLP IPR\+50 IPA\+45\b/, 'I changes PR to IPR (Klartext p. 91)');
+parsed=context.parseExistingLine(codeEl.value,'P');
+assert.deepStrictEqual([parsed[0].val,parsed[0].incr],['+50',true],'LP editor reopens IPR as incremental');
+context.toggleIncrementalToken();
+assert.match(codeEl.value, /\bLP PR\+50 IPA\+45\b/, 'a second I changes it back');
 
 codeEl.value='CP IPA+360 IZ+5 DR+ F200';
 parsed=context.parseExistingLine(codeEl.value,'CP');

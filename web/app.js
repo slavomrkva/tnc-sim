@@ -322,7 +322,7 @@ var HELP_MAP = {
   'view-tools':{title:'Tool Table', desc:'Define tools with their geometry: radius R, length L, cutting edge length, tip angle, ball nose radius R2, DL/DR offsets. Tools are referenced by number in TOOL CALL.', ex:'TOOL CALL 1 Z S3000 F800'},
   'view-presets':{title:'View cube & projection', desc:'The cube turns with the 3D view and shows which side you look from. Click a side to see it straight on, centred and fitted, or a corner to look from that corner; the arrows beside the cube lead to the next side. The house returns to the isometric view. Persp/Ortho switches the projection while keeping the target and size.', ex:''},
   'path':     {title:'Path — toolpath visibility', desc:'Toggles the 3D toolpath lines on/off. Orange lines = cutting moves (feed), blue lines = rapid traverses (FMAX).', ex:''},
-  'P':        {title:'P — Polar coordinates', desc:'Switches input to polar mode. PR = radius from CC; PA = absolute angle. Use I on PA for incremental IPA. Set CC first.', ex:'LP PR+30 PA+0\nLP IPA+60'},
+  'P':        {title:'P — Polar coordinates', desc:'Switches input to polar mode. PR = radius from CC; PA = absolute angle. Use I for incremental values: IPR counts from the current radius, IPA from the current angle. Set CC first.', ex:'LP PR+30 PA+0\nLP IPR+5 IPA+60'},
   'I':        {title:'I — Incremental toggle', desc:'Toggles selected coordinate token between absolute (X+50) and incremental (IX+50). Incremental values are relative to the current position.', ex:'L X+50 F800'},
   'L':        {title:'L — Linear move', desc:'Moves the tool in a straight line to the given coordinates. Omit any axis to keep its current position. F sets feed in mm/min, FMAX is rapid traverse.', ex:'L X+50 Y+20 Z+0 F800'},
   'C':        {title:'C — Circular arc (CC center)', desc:'Arc move around the last CC center point to the endpoint. DR+ = counter-clockwise, DR- = clockwise. IX/IY count from the last position. Without an end point it is a full circle. LIN_Z adds a simultaneous linear Z movement (helix). If CC lies in the plane X/Z or Y/Z, the arc stands upright: give the end point with Z, without LIN_Z, RL or RR.', ex:'C X+80 Y+50 DR+ F800\nC IX+20 IY+0 LIN_Z-5 DR-\nCC X+30 Z+0\nC X+30 Z-10 DR-'},
@@ -340,7 +340,7 @@ var HELP_MAP = {
   'DEP LN':   {title:'DEP LN — Perpendicular straight departure', desc:'Leaves PE on a straight line of length LEN perpendicular to the last contour element and cancels radius compensation automatically.', ex:'DEP LN LEN+20 F100'},
   'DEP CT':   {title:'DEP CT — Tangential circular departure', desc:'Leaves PE on a tangential circle defined by signed R and center angle CCA, then cancels radius compensation automatically.', ex:'DEP CT CCA180 R+8 F100'},
   'DEP LCT':  {title:'DEP LCT — Tangential circle and line departure', desc:'Leaves PE on a tangential circle, then continues tangentially to programmed end point PN. R must be positive; compensation is cancelled automatically.', ex:'DEP LCT X-20 Y-20 R5 F1000'},
-  'LP':       {title:'LP — Linear polar', desc:'Linear polar move. PR may be omitted to retain the current radius; IPA increments the angle from the current polar position. The angle counts from the X axis; with CC in X/Z it counts from Z towards X, in Y/Z from Y towards Z.', ex:'LP PR+30 PA+0\nLP IPA+60'},
+  'LP':       {title:'LP — Linear polar', desc:'Linear polar move. PR may be omitted to retain the current radius; IPR changes the radius and IPA the angle from the current position. The angle counts from the X axis; with CC in X/Z it counts from Z towards X, in Y/Z from Y towards Z.', ex:'LP PR+30 PA+0\nLP IPA+60'},
   'CP':       {title:'CP — Circular polar', desc:'Polar arc around CC. Use PA for an absolute target angle or IPA for an incremental sweep. Without an angle it is a full circle. IZ adds a simultaneous tool-axis move for a helix; IPA and DR need the same sign. With CC in X/Z or Y/Z the arc stands upright, for example to enter a thread; IZ does not work there. RL and RR belong in the L or LP block before.', ex:'CP IPA+360 IZ+5 DR+ F800\nCC X+30 Z+0\nCP IPA-90 DR-'},
   'BLK FORM': {title:'BLK FORM — Workpiece blank', desc:'Defines the raw stock as a rectangular box. 0.1 is the minimum corner, 0.2 is the maximum corner. Z+ is the top surface.', ex:'BLK FORM 0.1 Z X+0 Y+0 Z+0\nBLK FORM 0.2 X+100 Y+100 Z+20'},
   'TOOL CALL':{title:'TOOL CALL — Select tool', desc:'Activates a tool by number. Z = spindle axis. S = spindle speed in RPM. F = feed rate in mm/min. Without a tool number, TOOL CALL S5000 only changes the speed. If the tool stands below the top of the blank, the simulator raises it first and warns; on the machine this depends on the tool change program.', ex:'TOOL CALL 1 Z S3000 F800\nTOOL CALL S5000'},
@@ -452,7 +452,7 @@ var HELP_MAP_DE = {
   'view-tools':{title:'Werkzeugtabelle', desc:'Werkzeuge mit ihrer Geometrie definieren: Radius R, Länge L, Schneidenlänge, Spitzenwinkel, Kugelradius R2, DL/DR-Aufmaße. Werkzeuge werden im TOOL CALL über die Nummer aufgerufen.'},
   'view-presets':{title:'Ansichtswürfel & Projektion', desc:'Der Würfel dreht sich mit der 3D-Ansicht und zeigt, von welcher Seite du schaust. Ein Klick auf eine Seite zeigt sie gerade von vorn, zentriert und eingepasst, ein Klick auf eine Ecke die Ansicht von dieser Ecke; die Pfeile neben dem Würfel führen zur nächsten Seite. Das Haus stellt die isometrische Ansicht wieder her. Persp/Ortho wechselt die Projektion bei gleichem Zielpunkt und gleicher Größe.'},
   'path':     {title:'Bahn — Werkzeugbahn-Anzeige', desc:'Schaltet die 3D-Werkzeugbahnlinien ein/aus. Orange Linien = Zerspanungswege (Vorschub), blaue Linien = Eilgangbewegungen (FMAX).'},
-  'P':        {title:'P — Polarkoordinaten', desc:'Schaltet in den Polarmodus. PR ist der Radius, PA der absolute Winkel; I auf PA erzeugt den inkrementalen Winkel IPA. Zuerst CC setzen.'},
+  'P':        {title:'P — Polarkoordinaten', desc:'Schaltet in den Polarmodus. PR ist der Radius, PA der absolute Winkel; I macht einen Wert inkremental: IPR zählt vom aktuellen Radius, IPA vom aktuellen Winkel. Zuerst CC setzen.'},
   'I':        {title:'I — Inkremental umschalten', desc:'Schaltet den gewählten Koordinaten-Token zwischen absolut (X+50) und inkremental (IX+50) um. Inkrementale Werte beziehen sich auf die aktuelle Position.'},
   'L':        {title:'L — Gerade', desc:'Verfährt das Werkzeug geradlinig zu den angegebenen Koordinaten. Weggelassene Achsen behalten ihre Position. F setzt den Vorschub in mm/min, FMAX ist Eilgang.'},
   'C':        {title:'C — Kreisbahn (um CC)', desc:'Kreisbewegung um den zuletzt gesetzten CC-Mittelpunkt zum Endpunkt. DR+ = gegen den Uhrzeigersinn, DR− = im Uhrzeigersinn. IX/IY zählen ab der letzten Position. Ohne Endpunkt entsteht ein Vollkreis. LIN_Z überlagert eine lineare Z-Bewegung (Helix). Liegt CC in der Ebene X/Z oder Y/Z, steht der Bogen senkrecht: Gib den Endpunkt mit Z an, ohne LIN_Z, RL und RR.'},
@@ -470,7 +470,7 @@ var HELP_MAP_DE = {
   'DEP LN':   {title:'DEP LN — Senkrechtes Wegfahren auf einer Geraden', desc:'Verlässt PE auf einer Geraden der Länge LEN senkrecht zum letzten Konturelement und hebt die Radiuskorrektur automatisch auf.'},
   'DEP CT':   {title:'DEP CT — Tangentiales Wegfahren auf einer Kreisbahn', desc:'Verlässt PE tangential auf einer Kreisbahn mit vorzeichenbehaftetem R und Zentriwinkel CCA und hebt die Radiuskorrektur automatisch auf.'},
   'DEP LCT':  {title:'DEP LCT — Wegfahren auf Kreisbahn und Gerade', desc:'Verlässt PE auf einer tangentialen Kreisbahn und fährt anschließend tangential zum programmierten Endpunkt PN. R muss positiv sein; die Radiuskorrektur wird automatisch aufgehoben.'},
-  'LP':       {title:'LP — Gerade polar', desc:'Polare Gerade. Ohne PR bleibt der aktuelle Radius erhalten; IPA inkrementiert den Winkel. Der Winkel zählt ab der X-Achse; mit CC in X/Z zählt er von Z nach X, in Y/Z von Y nach Z.'},
+  'LP':       {title:'LP — Gerade polar', desc:'Polare Gerade. Ohne PR bleibt der aktuelle Radius erhalten; IPR ändert den Radius und IPA den Winkel ab der aktuellen Position. Der Winkel zählt ab der X-Achse; mit CC in X/Z zählt er von Z nach X, in Y/Z von Y nach Z.'},
   'CP':       {title:'CP — Kreisbahn polar', desc:'Polare Kreisbahn um CC. PA ist absolut, IPA inkremental; ohne Winkel entsteht ein Vollkreis. IZ erzeugt zusammen mit IPA eine Helix. IPA und DR brauchen dasselbe Vorzeichen. Mit CC in X/Z oder Y/Z steht der Bogen senkrecht, zum Beispiel beim Einfahren in ein Gewinde; IZ geht dort nicht. RL und RR gehören in den Satz L oder LP davor.'},
   'BLK FORM': {title:'BLK FORM — Rohteil', desc:'Definiert das Rohteil als rechteckigen Quader. 0.1 ist die MIN-Ecke, 0.2 die MAX-Ecke. Z+ ist die Oberfläche.'},
   'TOOL CALL':{title:'TOOL CALL — Werkzeug-Aufruf', desc:'Ruft ein Werkzeug über die Nummer auf. Z = Spindelachse. S = Spindeldrehzahl in U/min. F = Vorschub in mm/min. Ohne Werkzeugnummer ändert TOOL CALL S5000 nur die Drehzahl. Steht das Werkzeug unter der Rohteil-Oberkante, hebt der Simulator es zuerst an und warnt; an der Maschine hängt das vom Werkzeugwechsel-Programm ab.'},
@@ -1009,7 +1009,7 @@ var BUILDERS = {
     {p:'M',  prompt:'Second miscellaneous function (optional)', type:'mval', opt:true}
   ]},
   'P':  {title:'LP — polar straight line', cmd:'LP', fields:[
-    {p:'PR',prompt:'Polar radius (mm; omit to keep current radius)', type:'coord', opt:true},
+    {p:'PR',prompt:'Polar radius (mm; omit to keep current radius; I toggles IPR)', type:'coord', opt:true},
     {p:'PA',prompt:'Polar angle (degrees; I toggles IPA)', type:'coord', opt:true},
     {p:'', prompt:'Radius compensation', type:'rc', opt:true},
     {p:'F', prompt:'Feed rate', type:'feed', opt:true},
@@ -2124,7 +2124,7 @@ var atcAnim = null; // {phase, t, fromTool, toTool, toolPos}
 // Replace Q references in a line with their current values
 
 
-var AXIS_TOKENS = /^(I?[XYZABC][+-]?\d+\.?\d*|F[+]?\d+\.?\d*|FMAX|RL|RR|R0|M\d+|DR[+-]|R[+-]?\d+\.?\d*|PR[+-]?\d+\.?\d*|I?PA[+-]?\d+\.?\d*)$/;
+var AXIS_TOKENS = /^(I?[XYZABC][+-]?\d+\.?\d*|F[+]?\d+\.?\d*|FMAX|RL|RR|R0|M\d+|DR[+-]|R[+-]?\d+\.?\d*|I?PR[+-]?\d+\.?\d*|I?PA[+-]?\d+\.?\d*)$/;
 
 
 

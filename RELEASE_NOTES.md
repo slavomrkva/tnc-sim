@@ -79,7 +79,8 @@ in `NOTES.md`; this file is the short, human-readable history.
   and that they are ignored.
 - More blocks of real programs work: `M99` alone in a block, Q parameters in
   `CALL LBL`, `REP`, jumps and `TOOL CALL`, `~` at the end of any row, `LBL 01`
-  for `LBL 1`, the parameters `Q108` to `Q122` of the control, and a cycle
+  for `LBL 1`, `LP IPR+5` (radius counted from the last position; key I on PR), the
+  parameters `Q108` to `Q122` of the control, and a cycle
   parameter that the program changes after the definition.
 - Arcs in the planes X/Z and Y/Z: with `CC X… Z…` or `CC Y… Z…`, `C`, `CP` and
   `LP` move upright, for example to enter a thread. The CC and C panels have a
