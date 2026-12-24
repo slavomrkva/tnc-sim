@@ -47,11 +47,13 @@ assert.match(css, /\.whats-new-card\{[^}]*position:absolute;[^}]*right:20px/,
   'the desktop popup is anchored at the top right');
 assert.match(css, /\.whats-new-btn\{[^}]*border:1px solid var\(--border\);[^}]*background:var\(--surface2\);[^}]*color:var\(--text2\)/,
   'What’s New uses the standard neutral header treatment');
-assert.ok(release.content.en.items.length === 2 && release.content.de.items.length === 2,
-  'English and German announcements each have two concise updates');
-assert.match(release.content.en.items[0], /highlighted lines/);
-assert.match(release.content.de.items[0], /markierten Zeilen/);
-assert.match(release.content.en.items[1], /next lesson[\s\S]*free practice/);
-assert.match(release.content.de.items[1], /nächsten Lektion[\s\S]*freies Üben/);
+assert.ok(release.content.en.items.length === 3 && release.content.de.items.length === 3,
+  'English and German announcements each have three concise updates');
+assert.match(release.content.en.items[0], /New cycles/);
+assert.match(release.content.de.items[0], /Neue Zyklen/);
+assert.match(release.content.en.items[1], /view cube[\s\S]*timeline/);
+assert.match(release.content.de.items[1], /Ansichtswürfel[\s\S]*Zeitleiste/);
+assert.match(release.content.en.items[2], /Share link[\s\S]*TNC 640/);
+assert.match(release.content.de.items[2], /Link teilen[\s\S]*TNC 640/);
 
 console.log('What’s New release-window and popup contract passed');

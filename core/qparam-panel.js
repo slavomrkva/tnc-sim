@@ -1,6 +1,9 @@
 // qparam-panel -- web reference; the exact Q value match (audit 2026-11-26)
 // is not yet ported to Android.
 
+// German text of an interface string (web/i18n.js); English without it.
+function _qT(s){ return typeof uiText==='function' ? uiText(s) : s; }
+
 // The value popup opens only when the whole command is one plain value:
 // Q206=+150, Q202=+11,5 (decimal comma), Q1 = -Q2, Q207=FAUTO. An expression
 // such as Q1 = Q1+0,5774 is edited in the text: the popup would rewrite only
@@ -51,15 +54,15 @@ function openQPopup(lineIdx){
   var panel = document.getElementById('ctxPanel');
   var fmaxBtn = (isFauto ? '<button class="fbar-fmax" onclick="qPanelSetVal(\'FAUTO\')">FAUTO</button>' : '')
     + (_qPopupRapid ? '<button class="fbar-fmax" onclick="qPanelSetVal(\'FMAX\')">FMAX</button>' : '');
-  var qRefBtn = '<button class="fbar-fmax" onclick="qPanelInsertQ()" title="Insert Q parameter reference">Q</button>';
-  if(sub) qRefBtn = '<button id="qPanelIncr" class="fbar-fmax'+(_qPopupIncr?' sel':'')+'" onclick="qPanelToggleIncr()" aria-pressed="'+_qPopupIncr+'" title="Incremental value">I</button>' + qRefBtn;
+  var qRefBtn = '<button class="fbar-fmax" onclick="qPanelInsertQ()" title="'+_qT('Insert Q parameter reference')+'">Q</button>';
+  if(sub) qRefBtn = '<button id="qPanelIncr" class="fbar-fmax'+(_qPopupIncr?' sel':'')+'" onclick="qPanelToggleIncr()" aria-pressed="'+_qPopupIncr+'" title="'+_qT('Incremental value')+'">I</button>' + qRefBtn;
   panel.innerHTML = '<div class="ctx-row1"><span style="font-family:var(--mono);font-size:11px;color:var(--text3);">'+toolEsc(label||qkey)+'</span><button style="margin-left:auto;font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 8px;" onclick="closeQPopup()">✕</button></div>'
     + '<div class="ctx-row2">'
     + '<input id="qPanelInput" type="text" inputmode="decimal" autocomplete="off" autocapitalize="characters" value="'+toolEsc(qval)+'"'
     + ' style="font-family:var(--mono);font-size:14px;font-weight:600;background:var(--surface2);border:1px solid var(--accent);border-radius:5px;color:var(--text);padding:3px 10px;width:90px;outline:none;text-align:right;">'
     + qRefBtn
     + fmaxBtn
-    + '<button class="fbar-done" onclick="qPanelConfirm()">Done</button>'
+    + '<button class="fbar-done" onclick="qPanelConfirm()">'+_qT('Done')+'</button>'
     + '</div>';
 
   var inp = document.getElementById('qPanelInput');
@@ -108,7 +111,7 @@ function openMirrorPopup(lineIdx){
   var choices = ['X','Y','X Y',''].map(function(axes){
     return '<button class="fbar-drbtn'+(axes===active?' sel':'')+'" onclick="mirrorPanelSet(\''+axes+'\')">'+(axes||'NO ENT')+'</button>';
   }).join('');
-  document.getElementById('ctxPanel').innerHTML = '<div class="ctx-row1"><span style="font-family:var(--mono);font-size:11px;color:var(--text3);">CYCL DEF 8.1 — mirrored axes (NO ENT = off)</span><button style="margin-left:auto;font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 8px;" onclick="closeQPopup()">✕</button></div>'
+  document.getElementById('ctxPanel').innerHTML = '<div class="ctx-row1"><span style="font-family:var(--mono);font-size:11px;color:var(--text3);">CYCL DEF 8.1 — '+_qT('mirrored axes (NO ENT = off)')+'</span><button style="margin-left:auto;font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 8px;" onclick="closeQPopup()">✕</button></div>'
     + '<div class="ctx-row2"><div class="fbar-dr">'+choices+'</div></div>';
   return true;
 }
@@ -167,7 +170,7 @@ function qPanelConfirm(){
 
 // Replaces the row the popup was opened on and closes the popup.
 function _writePopupLine(edit){
-  if(codeEl && (_undoStack.length===0 || _undoStack[_undoStack.length-1]!==codeEl.value)) _undoPush();
+  _undoPush();
   var lines = codeEl.value.split('\n');
   lines[_qPopupLine] = edit(lines[_qPopupLine]);
   codeEl.value = lines.join('\n');
@@ -190,31 +193,31 @@ function renderQParamPanel(){
     // Step 0: Q number
     panel.innerHTML =
       '<div class="ctx-row1">'
-      +'<span style="font-family:var(--mono);font-size:11px;color:var(--text2);">Q parameter</span>'
-      +'<button class="fbar-done" onclick="QP.step=1;renderQParamPanel()">Next ›</button>'
+      +'<span style="font-family:var(--mono);font-size:11px;color:var(--text2);">'+_qT('Q parameter')+'</span>'
+      +'<button class="fbar-done" onclick="QP.step=1;renderQParamPanel()">'+_qT('Next ›')+'</button>'
       +'</div>'
       +'<div class="ctx-row2">'
       +'<span class="fbar-pfx">Q</span>'
       +'<span class="fbar-val" id="qpFbarVal">'+QP.num+'</span>'
-      +'<span style="font-family:var(--mono);font-size:10px;color:var(--text3);margin-left:8px;">parameter number</span>'
+      +'<span style="font-family:var(--mono);font-size:10px;color:var(--text3);margin-left:8px;">'+_qT('parameter number')+'</span>'
       +'</div>';
   } else if(QP.step===1){
     // Step 1: operator
     var opBtns = QP_OPS.map(function(o){
-      return '<button class="fbar-drbtn'+(QP.op===o.op?' sel':'')+'" onclick="QP.op=\''+o.op+'\';renderQParamPanel();" title="'+o.desc+'">'+o.label+'</button>';
+      return '<button class="fbar-drbtn'+(QP.op===o.op?' sel':'')+'" onclick="QP.op=\''+o.op+'\';renderQParamPanel();" title="'+_qT(o.desc)+'">'+o.label+'</button>';
     }).join('');
     panel.innerHTML =
       '<div class="ctx-row1">'
       +'<button class="fbar-crumb-btn" onclick="QP.step=0;renderQParamPanel()">Q'+QP.num+'</button>'
-      +'<button class="fbar-done" onclick="QP.step=2;renderQParamPanel()">Next ›</button>'
+      +'<button class="fbar-done" onclick="QP.step=2;renderQParamPanel()">'+_qT('Next ›')+'</button>'
       +'</div>'
       +'<div class="ctx-row2">'
-      +'<span class="fbar-label">Operation</span>'
+      +'<span class="fbar-label">'+_qT('Operation')+'</span>'
       +'<div class="fbar-dr">'+opBtns+'</div>'
       +'</div>';
   } else if(QP.step===2){
     // Step 2: function (optional) + value
-    var fnBtns = '<button class="fbar-drbtn'+(QP.fn===''?' sel':'')+'" onclick="QP.fn=\'\';renderQParamPanel()">none</button>'
+    var fnBtns = '<button class="fbar-drbtn'+(QP.fn===''?' sel':'')+'" onclick="QP.fn=\'\';renderQParamPanel()">'+_qT('none')+'</button>'
       + QP_FNS.map(function(f){
         return '<button class="fbar-drbtn'+(QP.fn===f.fn?' sel':'')+'" onclick="QP.fn=\''+f.fn+'\';renderQParamPanel()">'+f.label+'</button>';
       }).join('');
@@ -222,7 +225,7 @@ function renderQParamPanel(){
       '<div class="ctx-row1">'
       +'<button class="fbar-crumb-btn" onclick="QP.step=0;renderQParamPanel()">Q'+QP.num+'</button>'
       +'<button class="fbar-crumb-btn active">'+QP.op+'</button>'
-      +'<button class="fbar-done" onclick="qpInsert()">Insert</button>'
+      +'<button class="fbar-done" onclick="qpInsert()">'+_qT('Insert')+'</button>'
       +'</div>'
       +'<div class="ctx-row2" style="flex-wrap:wrap;gap:4px;">'
       +'<div style="display:flex;align-items:center;gap:4px;width:100%;">'

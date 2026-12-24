@@ -142,7 +142,7 @@ function loadDemo(idx){
   idx = parseInt(idx);
   if(isNaN(idx) || idx < 0 || idx >= DEMO_PROGRAMS.length) return;
   var demo = DEMO_PROGRAMS[idx];
-  _undoPush();
+  _undoPush(true);
   _breakpoints.clear();
   codeEl.value = demo.code;
   syncEditorSelection(0,0);
@@ -153,21 +153,36 @@ function loadDemo(idx){
   renderIdlePanel();
 }
 
-function _undoPush(){
+// German text of an interface string (web/i18n.js); English without it.
+function _edT(s){ return typeof uiText==='function' ? uiText(s) : s; }
+
+// Undo entries: {text, doc}. doc = {name, demo} only when the step replaced the
+// whole program, so Undo also brings the file name back; an edit leaves it alone.
+function _undoDocState(){ return {name:_docName, demo:typeof _currentDemoIdx==='number' ? _currentDemoIdx : -1}; }
+
+function _undoPush(replacesProgram){
   if(!codeEl) return;
+  var doc = replacesProgram===true ? _undoDocState() : null;
   // dedupe — don't store the same state twice in a row
-  if(_undoStack.length && _undoStack[_undoStack.length-1]===codeEl.value) return;
-  _undoStack.push(codeEl.value);
+  var top = _undoStack[_undoStack.length-1];
+  if(top && top.text===codeEl.value){ if(doc) top.doc = doc; return; }
+  _undoStack.push({text:codeEl.value, doc:doc});
   if(_undoStack.length > _undoMax) _undoStack.shift();
   _redoStack = []; // new action clears redo
   // refresh idle panel so the Undo button shows the current count immediately
   if(document.getElementById('_idleUndo')) renderIdlePanel();
 }
 
+function _undoMove(from, to){
+  var entry = from.pop();
+  to.push({text:codeEl.value, doc:entry.doc ? _undoDocState() : null});
+  codeEl.value = entry.text;
+  if(entry.doc){ _currentDemoIdx = entry.doc.demo; _setDocName(entry.doc.name); }
+}
+
 function editorUndo(){
   if(!codeEl || _undoStack.length===0) return;
-  _redoStack.push(codeEl.value);
-  codeEl.value = _undoStack.pop();
+  _undoMove(_undoStack, _redoStack);
   syncEditorSelection(Math.min(codeEl.selectionStart,codeEl.value.length));
   _undoLastVal = codeEl.value; // keep keystroke-snapshot baseline in sync
   dirty=true; updateLineNums(); runValidation();
@@ -176,8 +191,7 @@ function editorUndo(){
 
 function editorRedo(){
   if(!codeEl || _redoStack.length===0) return;
-  _undoStack.push(codeEl.value);
-  codeEl.value = _redoStack.pop();
+  _undoMove(_redoStack, _undoStack);
   syncEditorSelection(Math.min(codeEl.selectionStart,codeEl.value.length));
   _undoLastVal = codeEl.value;
   dirty=true; updateLineNums(); runValidation();
@@ -233,7 +247,7 @@ function _editorConfirm(msg, onYes){
     +'<div style="margin-bottom:16px;">'+msg+'</div>'
     +'<div style="display:flex;gap:8px;justify-content:center;">'
     +'<button id="_ecYes" style="font-family:var(--mono);font-size:12px;padding:6px 18px;background:var(--accent);color:#fff;border:none;border-radius:5px;cursor:pointer;">OK</button>'
-    +'<button id="_ecNo" style="font-family:var(--mono);font-size:12px;padding:6px 18px;background:none;color:var(--text2);border:1px solid var(--border);border-radius:5px;cursor:pointer;">Cancel</button>'
+    +'<button id="_ecNo" style="font-family:var(--mono);font-size:12px;padding:6px 18px;background:none;color:var(--text2);border:1px solid var(--border);border-radius:5px;cursor:pointer;">'+_edT('Cancel')+'</button>'
     +'</div></div>';
   document.body.appendChild(dlg);
   document.getElementById('_ecYes').addEventListener('click', function(){ dlg.remove(); onYes(); });
@@ -269,9 +283,9 @@ if(typeof window!=='undefined') window._endAllEditorInput=_endAllEditorInput;
 
 function editorReset(){
   if(!codeEl) return;
-  _editorConfirm('Reset to default program?', function(){
+  _editorConfirm(_edT('Reset to default program?'), function(){
     _endAllEditorInput();
-    _undoPush();
+    _undoPush(true);
     _breakpoints.clear();
     codeEl.value = DEFAULT_CODE;
     syncEditorSelection(0,0);
@@ -285,7 +299,7 @@ function editorReset(){
 
 function editorClear(){
   if(!codeEl) return;
-  _undoPush();
+  _undoPush(true);
   _breakpoints.clear();
   // Keep BEGIN PGM and END PGM so validator stays happy
   var m = codeEl.value.match(/^(BEGIN PGM[^\n]*)/m);
@@ -598,12 +612,12 @@ function renderProblems(){
   var visible = _problemsForDisplay(problemsData);
   if(!validatorOn){
     panel.style.display='flex';
-    countEl.innerHTML='<span style="color:#e8a23a">\u25CF Validator OFF</span>';
+    countEl.innerHTML='<span style="color:#e8a23a">\u25CF '+_edT('Validator OFF')+'</span>';
     if(validatorToggle){
       validatorToggle.style.display='inline-block';
       validatorToggle.classList.add('off');
-      validatorToggle.textContent='Validator OFF \u2014 turn ON';
-      validatorToggle.title='Enable validation diagnostics and Run/Step blocking';
+      validatorToggle.textContent=_edT('Validator OFF — turn ON');
+      validatorToggle.title=_edT('Enable validation diagnostics and Run/Step blocking');
       validatorToggle.setAttribute('aria-pressed','false');
     }
     list.style.display='none';
@@ -622,13 +636,13 @@ function renderProblems(){
   if(validatorToggle){
     validatorToggle.style.display=errs?'inline-block':'none';
     validatorToggle.classList.remove('off');
-    validatorToggle.textContent='Validator ON \u2014 turn OFF';
-    validatorToggle.title='Disable validation diagnostics and Run/Step blocking';
+    validatorToggle.textContent=_edT('Validator ON — turn OFF');
+    validatorToggle.title=_edT('Disable validation diagnostics and Run/Step blocking');
     validatorToggle.setAttribute('aria-pressed','true');
   }
   var label='';
-  if(errs) label+='<span class="pc-err">\u25CF '+errs+(errs>1?' errors':' error')+'</span>';
-  if(warns) label+=(errs?' \u00B7 ':'')+'<span style="color:#e8a23a">\u25CF '+warns+(warns>1?' warnings':' warning')+'</span>';
+  if(errs) label+='<span class="pc-err">\u25CF '+errs+' '+_edT(errs>1?'errors':'error')+'</span>';
+  if(warns) label+=(errs?' \u00B7 ':'')+'<span style="color:#e8a23a">\u25CF '+warns+' '+_edT(warns>1?'warnings':'warning')+'</span>';
   if(typeof ignoredFunctionsText==='function'&&visible.some(function(p){ return p.ignored; }))
     label+=' <span class="pc-note">'+toolEsc(ignoredFunctionsText())+'</span>';
   countEl.innerHTML=label;
@@ -638,7 +652,7 @@ function renderProblems(){
     var problemIndex=problemsData.indexOf(p);
     var isFixed = problemIndex>=0 && fixedProblems[problemIndex+':'+p.msg];
     var rowCls = isFixed ? 'problem fixed' : ('problem '+p.sev);
-    var fixBtn = (!isFixed && p.fix && problemIndex>=0) ? '<button class="problem-fix" onclick="event.stopPropagation();applyFix('+problemIndex+')">Fix</button>' : '';
+    var fixBtn = (!isFixed && p.fix && problemIndex>=0) ? '<button class="problem-fix" onclick="event.stopPropagation();applyFix('+problemIndex+')">'+_edT('Fix')+'</button>' : '';
     var explainBtn = ''; // Explain disabled (AI removed)
     html+='<div class="'+rowCls+'" onclick="gotoLine('+p.line+')"><span class="pl">B'+problemBlockNumber(p.line)+'</span><span class="pi">'+(isFixed?'\u2714':(p.sev==='err'?'\u2716':'\u26A0'))+'</span><span>'+toolEsc(p.msg)+'</span>'+fixBtn+explainBtn+'</div>';
   }
@@ -839,7 +853,7 @@ function deleteLineN(n,confirmed){
   if(!row||row.blockIndex===null) return;
   var block=model.blocks[row.blockIndex];
   if(block.type==='cycle'&&!confirmed){
-    _editorConfirm('Delete the entire cycle?',function(){ deleteLineN(n,true); });
+    _editorConfirm(_edT('Delete the entire cycle?'),function(){ deleteLineN(n,true); });
     return;
   }
   _undoPush();
@@ -873,7 +887,7 @@ function normalizeLoadedProgramText(text){
 // import, share link): undoable, no breakpoints, not a demo, named by the
 // caller (NOTES rule 17), validated only as an edit (rule 16).
 function loadProgramText(text, docName){
-  _undoPush();
+  _undoPush(true);
   _breakpoints.clear();
   codeEl.value = normalizeLoadedProgramText(text);
   syncEditorSelection(0,0);

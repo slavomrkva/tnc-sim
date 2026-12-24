@@ -619,7 +619,7 @@ function advance(dt){
       mode='done';
       updateStatus('Done — '+prog.totalBlocks+' simulation steps executed', false);
       calcToolTimes(sub);
-      var rb=document.getElementById('refineBtnCanvas'); if(rb){ rb.style.display=prog.hasStock===false?'none':''; rb.disabled=false; rb.textContent='◆ Refine'; }
+      var rb=document.getElementById('refineBtnCanvas'); if(rb){ rb.style.display=prog.hasStock===false?'none':''; rb.disabled=false; rb.textContent=refineButtonText(); }
       updateSimInfoPanel();
       updateToolLegend();
       triggerRefine();

@@ -1,5 +1,5 @@
 'use strict';
-// M2: Playback debugging (seekToBlock, Step Back, timeline scrubber, breakpoints,
+// M2: Playback debugging (seekToBlock, timeline scrubber, breakpoints,
 // Reset) and extended Live CNC Status (RL/RR/R0, vc, fz, CYCL, CC, Q-Watch).
 const assert = require('assert');
 const vm = require('vm');
@@ -55,7 +55,6 @@ function makeHarness(code, extraTools) {
     simScrubber: { min: '0', max: '0', value: '0', disabled: false },
     scrubberBlock: { textContent: '' },
     scrubberTime: { textContent: '' },
-    stepBackBtn: { disabled: true },
     refineBtnCanvas: { style: {}, disabled: false, textContent: '' },
     statusMsg: { style: {}, textContent: '' },
     estTime: { textContent: '' },
@@ -181,7 +180,7 @@ function makeHarness(code, extraTools) {
   assert.ok(segCyc, 'drilling segment carries cycleType=200');
 }
 
-// ── 2. Deterministic seekToBlock (forward, backward, to 0, to end) & Step Back ──
+// ── 2. Deterministic seekToBlock (forward, backward, to 0, to end) ──
 {
   const code = [
     'BEGIN PGM SEEK MM',
@@ -255,19 +254,16 @@ function makeHarness(code, extraTools) {
   assert.ok(midCut.equals(Buffer.from(refMid.VX.cut)), 'backward seek VX.cut matches forward seek byte-for-byte');
   assert.strictEqual(refMid.els.simScrubber.value, String(midBlock), 'scrubber slider synced to midBlock');
   assert.strictEqual(refMid.els.scrubberBlock.textContent, `Block ${midBlock} / ${refMid.prog.totalBlocks}`, 'scrubber block label synced');
-  assert.strictEqual(refMid.els.stepBackBtn.disabled, false, 'Step Back enabled when curBlock > 0');
 
-  // Step Back one block at a time down to 0
-  let prev = midBlock;
-  while (prev > 0) {
-    refMid.onStepBack();
-    const cur = refMid._currentSimBlockIdx();
-    assert.ok(cur < prev, `Step Back reduces block (${prev} -> ${cur})`);
-    prev = cur;
+  // One block at a time down to 0
+  for (let block = midBlock - 1; block >= 0; block--) {
+    refMid.seekToBlock(block);
+    // A block without a move of its own shows the state of the one before it.
+    const hasMove = refMid.sub.some((x) => x.blockIndex === block);
+    assert.ok(hasMove ? refMid._currentSimBlockIdx() === block : refMid._currentSimBlockIdx() < block || block === 0, `backward seek reaches block ${block}`);
   }
-  assert.strictEqual(refMid.mode, 'idle', 'stepping back to block 0 returns to idle');
-  assert.strictEqual(refMid.subIndex, 0, 'stepping back to block 0 sets subIndex=0');
-  assert.strictEqual(refMid.els.stepBackBtn.disabled, true, 'Step Back disabled at block 0');
+  assert.strictEqual(refMid.mode, 'idle', 'seeking back to block 0 returns to idle');
+  assert.strictEqual(refMid.subIndex, 0, 'seeking back to block 0 sets subIndex=0');
   assert.strictEqual(refMid.VX.hasCut, false, 'workpiece uncut at block 0');
 }
 
@@ -426,15 +422,16 @@ function makeHarness(code, extraTools) {
 }
 
 // ── 5. Markup & EN/DE i18n wiring ──
-assert.ok(indexHtml.includes('id="stepBackBtn"'), 'index.html has Step Back button');
+for (const src of [indexHtml, i18nSrc, read('core/sim-controls.js'), read('core/help-popups.js'), read('web/app.js'), read('web/styles.css')]) {
+  assert.ok(!/stepBack|step-back|onStepBack/.test(src), 'A0-4: the hidden Back button is gone, the timeline replaces it');
+}
 assert.ok(indexHtml.includes('id="simScrubber"'), 'index.html has timeline scrubber');
-for (const key of ['toolbar.stepBack', 'sim.block', 'sim.pausedAtBp', 'sim.mmPerTooth', 'editor.bpToggle']) {
+for (const key of ['sim.block', 'sim.pausedAtBp', 'sim.mmPerTooth', 'editor.bpToggle']) {
   assert.ok(i18nSrc.includes(`'${key}':`), `web/i18n.js defines German translation for ${key}`);
 }
 
-// ── 6. Step Back after the end ──
-// M30 counts one block more than the last segment has, so the first click must
-// count from that segment instead of seeking to the end again.
+// ── 6. Timeline back from the end ──
+// M30 counts one block more than the last segment has.
 for (const [label, end] of [
   ['M30 in the last motion block', ['L Z+50 R0 FMAX M30']],
   ['M30 on its own', ['L Z+50 R0 FMAX', 'M30']],
@@ -450,11 +447,11 @@ for (const [label, end] of [
   assert.strictEqual(h.mode, 'done', `${label}: at the end`);
   const last = h.sub[h.sub.length - 1].blockIndex;
   for (const [block, x, z] of [[4, 70, 50], [3, 70, -2], [2, 50, -2], [1, 50, 5]].filter(([n]) => n < last)) {
-    h.onStepBack();
-    assert.strictEqual(h.mode, 'paused', `${label}: Back leaves the end`);
-    assert.strictEqual(h._currentSimBlockIdx(), block, `${label}: one block back`);
+    h.seekToBlock(block);
+    assert.strictEqual(h.mode, 'paused', `${label}: the seek leaves the end`);
+    assert.strictEqual(h._currentSimBlockIdx(), block, `${label}: at the block`);
     assert.deepStrictEqual([h.toolPos.x, h.toolPos.z], [x, z], `${label}: tool position after block ${block}`);
   }
 }
 
-console.log('sim-scrubber-qwatch-m2: seek, Step Back, scrubber, breakpoints, Run-to-Cursor, vc/fz, and Q-Watch passed');
+console.log('sim-scrubber-qwatch-m2: seek, scrubber, breakpoints, Run-to-Cursor, vc/fz, and Q-Watch passed');

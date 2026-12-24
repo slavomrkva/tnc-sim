@@ -12,8 +12,9 @@ var WHATS_NEW_RELEASE = {
       close: 'Close',
       intro: '',
       items: [
-        'Lesson practice is calmer: you write only in the highlighted lines, and the keys the task needs are marked.',
-        'After the last task you go straight to the next lesson; the final lesson is free practice without hints.'
+        'New cycles: pockets, slots, studs, face milling, contours, patterns, drilling and tapping, and also datum shift, mirroring and rotation.',
+        '3D view and timeline: turn the part with the view cube, cut it open and drag the timeline to any block.',
+        'Sharing and import: Program → Share link… copies your program with its tools, and programs from a real TNC 640 now load.'
       ]
     },
     de: {
@@ -22,8 +23,9 @@ var WHATS_NEW_RELEASE = {
       close: 'Schließen',
       intro: '',
       items: [
-        'Ruhigeres Üben in den Lektionen: Du schreibst nur in die markierten Zeilen, und die Tasten der Aufgabe sind hervorgehoben.',
-        'Nach der letzten Aufgabe geht es direkt zur nächsten Lektion; die letzte Lektion ist freies Üben ohne Tipps.'
+        'Neue Zyklen: Taschen, Nuten, Zapfen, Planfräsen, Konturen, Muster, Bohren und Gewindebohren, dazu Nullpunkt-Verschiebung, Spiegeln und Drehung.',
+        '3D-Ansicht und Zeitleiste: Drehe das Teil mit dem Ansichtswürfel, schneide es auf und ziehe die Zeitleiste zu jedem Satz.',
+        'Teilen und Import: Programm → Link teilen… kopiert dein Programm mit seinen Werkzeugen, und Programme von einer echten TNC 640 lassen sich jetzt laden.'
       ]
     }
   }

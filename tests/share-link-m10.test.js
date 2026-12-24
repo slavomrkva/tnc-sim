@@ -421,5 +421,30 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     pass('wiring: button, script order, precache v139, boot order, help EN + DE, shared import path');
   }
 
+  // N-26: the time a tool was in use stays in each browser.
+  {
+    const sender = boot({code:'BEGIN PGM A MM\nTOOL CALL 1 Z S3000\nTOOL CALL 4 Z S3000\nEND PGM A MM'});
+    sender.ctx.toolLibrary[0].CUR_TIME = 1.3;
+    const sent = sender.ctx.shareCalledTools(sender.ctx.codeEl.value, sender.ctx.toolLibrary);
+    assert.ok(sent.every((t) => !('CUR_TIME' in t)), 'the link carries no tool time');
+    assert.strictEqual(sender.ctx.toolLibrary[0].CUR_TIME, 1.3, 'the own table keeps it');
+    const env = boot();
+    env.ctx.toolLibrary[1].CUR_TIME = 0.7;
+    // A link of an older version still has CUR_TIME: identical tools stay identical.
+    const old = env.ctx.validateSharePayload({v:1, name:'a.H', code:'X', tools:[
+      Object.assign({}, LIB()[0], {CUR_TIME:1.3}),
+      Object.assign({}, LIB()[1], {CUR_TIME:2, DOC:'other'}),
+      {T:12, TYPE:'MILL', NAME:'NEW', L:60, R:2, CUT:3, CUR_TIME:9}
+    ]});
+    const plan = env.ctx.shareToolPlan(old.tools, env.ctx.toolLibrary);
+    assert.deepStrictEqual(Array.from(plan.same, (t) => t.T), [1], 'same tool with another time does not differ');
+    assert.deepStrictEqual(Array.from(plan.differing[0].diffs, (d) => d.key), ['DOC']);
+    const merged = env.ctx.shareMergeTools(plan, {2:'link'}, env.ctx.toolLibrary);
+    assert.strictEqual(merged.find((t) => t.T === 2).CUR_TIME, 0.7, 'link values keep the local time');
+    assert.strictEqual(merged.find((t) => t.T === 2).DOC, 'other');
+    assert.strictEqual(merged.find((t) => t.T === 12).CUR_TIME, 0, 'a new tool starts at 0');
+    pass('N-26: CUR_TIME is not sent, not compared and stays local');
+  }
+
   console.log('\nshare-link-m10.test.js: all checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1,5 +1,13 @@
 // panels -- web-specific (diverged from or absent in the other repo).
 
+function _panelT(s){ return typeof uiText==='function' ? uiText(s) : s; }
+
+// The German words leave no room for the demo list on a phone: an arrow there
+// (.undo-icon in styles.css), the word stays for screen readers.
+function _undoLabel(word,icon){
+  return '<span class="undo-word">'+word+'</span><span class="undo-icon" aria-hidden="true">'+icon+'</span>';
+}
+
 function renderIdlePanel(){ var panel = document.getElementById('ctxPanel');
   if(!panel) return;
   if(typeof setApprDepPickerExpanded==='function') setApprDepPickerExpanded(false);
@@ -12,15 +20,15 @@ function renderIdlePanel(){ var panel = document.getElementById('ctxPanel');
   var redoCount = _redoStack ? _redoStack.length : 0;
   panel.innerHTML =
     '<div class="ctx-row2">'
-    +'<button class="btn" id="_idleUndo" data-help="undo" style="font-size:10px;padding:3px 8px;"'+(undoCount===0?' disabled':'')+'>Undo'+(undoCount>0?' ('+undoCount+')':'')+'</button>'
-    +'<button class="btn" id="_idleRedo" data-help="redo" style="font-size:10px;padding:3px 8px;"'+(redoCount===0?' disabled':'')+'>Redo'+(redoCount>0?' ('+redoCount+')':'')+'</button>'
-    +'<button class="btn" id="_idleReset" data-help="editor-reset" style="font-size:10px;padding:3px 8px;">Reset</button>'
-    +'<button class="btn" id="_idleClear" data-help="editor-clear" style="font-size:10px;padding:3px 8px;">Clear</button>'
-    +'<button class="btn" id="_idleZoomOut" data-help="editor-zoom" title="Smaller text" onclick="editorFsBy(-1)" style="font-size:10px;padding:3px 7px;"'+(_editorFs<=_EDITOR_FS_MIN?' disabled':'')+'>A&#8722;</button>'
-    +'<button class="btn" id="_idleZoomIn" data-help="editor-zoom" title="Larger text" onclick="editorFsBy(1)" style="font-size:10px;padding:3px 7px;"'+(_editorFs>=_EDITOR_FS_MAX?' disabled':'')+'>A+</button>'
-    +'<span style="font-size:9px;font-family:var(--mono);color:var(--text3);align-self:center;">Demo programs:</span>'
-    +'<select id="_idleDemo" title="Load a demo program" style="font-size:10px;font-family:var(--mono);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:5px;padding:3px 4px;cursor:pointer;" onchange="loadDemo(this.value)">'
-    +'<option value="" disabled'+(_currentDemoIdx<0?' selected':'')+'>Load\u2026</option>'
+    +'<button class="btn" id="_idleUndo" data-help="undo" style="font-size:10px;padding:3px 8px;"'+(undoCount===0?' disabled':'')+'>'+_undoLabel(_panelT('Undo'),'&#8630;')+(undoCount>0?' ('+undoCount+')':'')+'</button>'
+    +'<button class="btn" id="_idleRedo" data-help="redo" style="font-size:10px;padding:3px 8px;"'+(redoCount===0?' disabled':'')+'>'+_undoLabel(_panelT('Redo'),'&#8631;')+(redoCount>0?' ('+redoCount+')':'')+'</button>'
+    +'<button class="btn" id="_idleReset" data-help="editor-reset" style="font-size:10px;padding:3px 8px;">'+_panelT('Reset')+'</button>'
+    +'<button class="btn" id="_idleClear" data-help="editor-clear" style="font-size:10px;padding:3px 8px;">'+_panelT('Clear')+'</button>'
+    +'<button class="btn" id="_idleZoomOut" data-help="editor-zoom" title="'+_panelT('Smaller text')+'" onclick="editorFsBy(-1)" style="font-size:10px;padding:3px 7px;"'+(_editorFs<=_EDITOR_FS_MIN?' disabled':'')+'>A&#8722;</button>'
+    +'<button class="btn" id="_idleZoomIn" data-help="editor-zoom" title="'+_panelT('Larger text')+'" onclick="editorFsBy(1)" style="font-size:10px;padding:3px 7px;"'+(_editorFs>=_EDITOR_FS_MAX?' disabled':'')+'>A+</button>'
+    +'<span style="font-size:9px;font-family:var(--mono);color:var(--text3);align-self:center;">'+_panelT('Demo programs:')+'</span>'
+    +'<select id="_idleDemo" title="'+_panelT('Load a demo program')+'" style="font-size:10px;font-family:var(--mono);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:5px;padding:3px 4px;cursor:pointer;" onchange="loadDemo(this.value)">'
+    +'<option value="" disabled'+(_currentDemoIdx<0?' selected':'')+'>'+_panelT('Load…')+'</option>'
     + DEMO_PROGRAMS.map(function(d,i){ return '<option value="'+i+'"'+(i===_currentDemoIdx?' selected':'')+'>'+d.name+'</option>'; }).join('')
     +'</select>'
     +'</div>';

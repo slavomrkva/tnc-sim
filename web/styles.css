@@ -474,6 +474,7 @@ html[data-theme="light"] .line-nums .ln.active{background:rgba(71,85,105,0.12);c
 /* ---------- context panel (fixed height, never jumps) ---------- */
 .ctx-panel{min-height:72px;flex-shrink:0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface2);display:flex;flex-direction:column;justify-content:center;padding:4px 8px;gap:3px;overflow:visible;position:relative;z-index:50;}
 .ctx-panel:has(#_idleUndo){min-height:0;}
+.undo-icon{display:none;}
 .ctx-panel:has(#apprDepPicker){min-height:0;}
 .ctx-panel:has(#_idleUndo) .btn{background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:4px 8px;color:var(--text2);position:relative;}
 .ctx-panel:has(#_idleUndo) .btn+.btn::before{content:none;}
@@ -645,6 +646,8 @@ input.fbar-val::placeholder{color:var(--text3);opacity:1;}
   .panel-header{padding:5px 10px;}
   .ph-btn{padding:3px 9px !important;min-height:30px !important;}
   .ctx-panel:has(#_idleUndo) .btn{min-height:30px !important;padding:2px 8px !important;font-size:10px;}
+  html[lang="de"] .undo-word{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  html[lang="de"] .undo-icon{display:inline;font-size:15px;line-height:1;}
   .ctx-panel{padding-top:4px;padding-bottom:4px;}
 }
 /* ── Touch targets ≥44px (Apple HIG / Material You) ────────── */
@@ -833,7 +836,6 @@ html[data-theme="light"] .lp-btn.chk{background:#45b992;border-color:#27866d;col
   body[data-mtab="editor"] .code-area-wrap{overflow:hidden;position:relative;}
   body[data-mtab="editor"] #code{position:absolute;inset:0;width:100%;height:100% !important;min-height:0;overflow:auto;resize:none;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:28px;}
   body[data-mtab="editor"] #hlLayer{position:absolute;inset:0;height:100%;padding-bottom:28px;}
-  #editScrollRail{display:none !important;}
 
   /* Practice is a real flex row above the bounded code viewport. */
   #learnMobileBar.on{display:block;box-sizing:border-box;width:100%;background:var(--surface2);border:1px solid var(--accent);border-left:4px solid var(--accent);border-bottom-width:2px;border-radius:0 6px 6px 0;padding:7px 12px 8px;max-height:30vh;overflow-y:auto;scrollbar-gutter:stable;}
@@ -1105,7 +1107,7 @@ html.ui-shell .ph-btn.us-btn.us-active{background:var(--accent);border-color:var
 .us-pop{position:fixed;z-index:9000;box-sizing:border-box;min-width:210px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow-y:auto;padding:5px;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.35);font-family:var(--mono);font-size:12.5px;color:var(--text);}
 .us-item{display:block;box-sizing:border-box;width:100%;text-align:left;padding:7px 10px;border:0;border-radius:5px;background:none;color:var(--text);font:inherit;text-decoration:none;cursor:pointer;}
 /* Off for everyone (owner's choice 2026-12-23); other code still refers to them. */
-html.ui-shell #blockCount,html.ui-shell #stepBackBtn{display:none !important;}
+html.ui-shell #blockCount{display:none !important;}
 .us-item:hover,.us-item:focus-visible{background:var(--surface2);}
 .us-item.us-current{color:var(--accent);font-weight:600;}
 .us-item.us-danger{color:#e5484d;}
@@ -1596,8 +1598,7 @@ html[data-theme="light"] body.learn-locked #keypad .key:not(.learn-off) *{color:
 html[data-theme="light"] body.learn-practice .learn-answer-head,
 html[data-theme="light"] body.learn-practice .lp-task{--learn-question-bg:#fbf0d4;background:#fbf0d4;}
 
-/* ── M2: Playback debugging (Step Back, Timeline Scrubber, Breakpoints, Q-Watch) ── */
-.btn-step-back:disabled{opacity:.42;cursor:default;pointer-events:none;}
+/* ── M2: Playback debugging (Timeline Scrubber, Breakpoints, Q-Watch) ── */
 .line-nums .ln.ln-bp-able{cursor:pointer;}
 .line-nums .ln.bp{color:#ff7b7b;font-weight:600;}
 html[data-theme="light"] .line-nums .ln.bp{color:#c92a2a;}
@@ -1660,6 +1661,12 @@ html[data-theme="light"].ui-shell .scrubber-bar .scrub-time{color:#c8ccd1;}
 #nominalToggle.active{border-color:rgba(250,204,21,.55) !important;color:#facc15 !important;}
 html[data-theme="light"] .v2d-coords{background:rgba(255,255,255,.92);border-color:#9a9ea5;color:#1f2328;}
 html[data-theme="light"] #nominalToggle.active{border-color:#b45309 !important;color:#b45309 !important;}
+/* A switched-on tool over the 3D view; the light theme sets its button colours
+   with !important above, so the state needs its own rule there. */
+#measureBtn[aria-pressed="true"],#sectionBtn[aria-pressed="true"],#stockToggle[aria-pressed="true"]:not(:disabled){border-color:var(--accent) !important;color:var(--accent) !important;}
+html[data-theme="light"] #measureBtn[aria-pressed="true"],
+html[data-theme="light"] #sectionBtn[aria-pressed="true"],
+html[data-theme="light"] #stockToggle[aria-pressed="true"]:not(:disabled){background:#0b7a6e !important;border-color:#0b7a6e !important;color:#ffffff !important;}
 
 /* ── M4: 3D cross-section panel, measuring results and view cube ── */
 #viewDock{position:absolute;bottom:36px;right:10px;z-index:6;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:6px;max-width:calc(100% - 20px);max-height:max(130px,calc(100% - 195px));pointer-events:none;}

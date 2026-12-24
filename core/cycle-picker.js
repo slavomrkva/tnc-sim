@@ -1,16 +1,19 @@
 // cycle-picker -- verified byte-for-byte identical between web and android repos.
 
+// German text of an interface string (web/i18n.js); English without it.
+function _cycT(s){ return typeof uiText==='function' ? uiText(s) : s; }
+
 function openCyclePicker(){
   var panel = document.getElementById('ctxPanel');
   var opts = CYCLES.map(function(cyc){
     return '<option value="'+cyc.num+'">'+cyc.num+' — '+cyc.name+'</option>';
   }).join('');
   panel.style.height='';
-  panel.innerHTML = '<div class="ctx-row1"><span style="font-family:var(--mono);font-size:11px;color:var(--text2);">Select cycle:</span></div>'
+  panel.innerHTML = '<div class="ctx-row1"><span style="font-family:var(--mono);font-size:11px;color:var(--text2);">'+_cycT('Select cycle:')+'</span></div>'
     + '<div class="ctx-row2">'
-    + '<select id="cyclePicker" style="flex:1;font-family:var(--mono);font-size:12px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;">'
+    + '<select id="cyclePicker" style="flex:1;min-width:0;font-family:var(--mono);font-size:12px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;">'
     + opts + '</select>'
-    + '<button class="fbar-done" onclick="var v=document.getElementById(&quot;cyclePicker&quot;).value; closeCtxPanel(); selectCycle(parseInt(v));">Insert</button>'
+    + '<button class="fbar-done" onclick="var v=document.getElementById(&quot;cyclePicker&quot;).value; closeCtxPanel(); selectCycle(parseInt(v));">'+_cycT('Insert')+'</button>'
     + '<button style="font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:4px 6px;" onclick="closeCtxPanel()">&#10005;</button>'
     + '</div>';
 }

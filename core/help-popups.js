@@ -1,6 +1,9 @@
 // help-popups -- web reference; the added Quality, CT and APPR/DEP entries in
 // openHelp (audit 2026-11-26) are not yet ported to Android.
 
+// German text of an interface string (web/i18n.js); English without it.
+function _helpT(s){ return typeof uiText==='function' ? uiText(s) : s; }
+
 function toggleKpHelp(){
   // Mobile: open full reference modal directly
   if(window.matchMedia('(pointer:coarse)').matches){
@@ -14,7 +17,7 @@ function toggleKpHelp(){
     btn.style.background = kpHelpMode ? 'var(--accent)' : 'rgba(var(--accent-rgb),.14)';
     btn.style.color = kpHelpMode ? '#fff' : 'var(--accent)';
     btn.style.borderColor = kpHelpMode ? 'var(--accent)' : 'rgba(var(--accent-rgb),.4)';
-    btn.textContent = kpHelpMode ? '✕ Help' : '? Help';
+    btn.textContent = (kpHelpMode ? '✕ ' : '? ') + _helpT('Help');
   }
   document.body.style.cursor = kpHelpMode ? 'help' : '';
   if(!kpHelpMode) hideHelpPopup();
@@ -28,9 +31,9 @@ function openHelp(){
   exitFieldMode();
   closeCtxPanel();
   var b=document.getElementById('helpBody');
-  var h='<p style="font-size:12px;color:var(--text3);margin-bottom:16px;line-height:1.6">Quick reference for TNC Sim. On desktop choose <b style="color:var(--text2);">Help → Hover help</b> and move the pointer over any button.</p>';
+  var h='<p style="font-size:12px;color:var(--text3);margin-bottom:16px;line-height:1.6">'+_helpT('Quick reference for TNC Sim. On desktop choose <b style="color:var(--text2);">Help → Hover help</b> and move the pointer over any button.')+'</p>';
   var groups=[
-    {label:'Simulation controls',keys:['run','step-back','step','stop','reset','speed','path','measure','section']},
+    {label:'Simulation controls',keys:['run','step','stop','reset','speed','path','measure','section']},
     {label:'Views',keys:['view-3d','view-2d','view-tools','view-presets']},
     {label:'Quality',keys:['q-low','q-med','q-high']},
     {label:'Editor',keys:['editor','line-nums','export','share','bug-report']},
@@ -40,10 +43,10 @@ function openHelp(){
     {label:'Q parameters',keys:['Q','Q200','Q201','Q202','Q203','Q204','Q206','Q208','Q239','Q256','Q257']},
   ];
   groups.forEach(function(g){
-    h+='<div style="margin:0 0 4px;padding:8px 0 4px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.08em;">'+g.label+'</div>';
+    h+='<div style="margin:0 0 4px;padding:8px 0 4px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.08em;">'+_helpT(g.label)+'</div>';
     g.keys.forEach(function(k){
       var e=HELP_MAP[k]; if(!e) return;
-      h+='<div class="help-cmd"><code>'+e.title+'</code><p>'+e.desc+'</p>'+(e.ex?'<div class="ex">e.g. <code>'+e.ex.replace(/\n/g,'<br>')+'</code></div>':'')+'</div>';
+      h+='<div class="help-cmd"><code>'+e.title+'</code><p>'+e.desc+'</p>'+(e.ex?'<div class="ex">'+_helpT('e.g.')+' <code>'+e.ex.replace(/\n/g,'<br>')+'</code></div>':'')+'</div>';
     });
   });
   b.innerHTML=h;

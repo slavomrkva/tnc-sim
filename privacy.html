@@ -14,7 +14,7 @@
 </head>
 <body>
 <h1>Privacy Policy</h1>
-<p class="muted">Last updated: 23 July 2026</p>
+<p class="muted">Last updated: 24 December 2026</p>
 
 <p>TNC Sim ("the app") is an open, browser-based CNC simulator for
 Heidenhain TNC programming, available at <a href="https://tncsim.org">tncsim.org</a>
@@ -34,11 +34,24 @@ no login, and does not ask for your name, email, or any identifying information.
 or the app). It is not uploaded to any server. If you export a program, the file
 is saved locally by you.</p>
 
+<h2>Share links</h2>
+<p>On the website, the <strong>Share</strong> button creates a link that contains
+your program, its file name and the tools the program calls. This data is in the
+part of the address after <code>#p=</code>, which browsers do not send to a
+server, so neither we nor our hosting provider receive it. The link is only
+created when you press the button. Anyone who gets the link can read the program,
+and the mail or chat service you send it with may store it.
+<strong>Do not share confidential or company program data.</strong></p>
+<p>When you open a share link, the app removes the program from the address bar
+and asks before it replaces your own program. Until you decide, the link data
+stays in the session storage of that browser tab.</p>
+
 <h2>Local storage</h2>
-<p>The app may store small amounts of data locally on your device (for example
-your theme preference or lesson progress) so the app works better on your next
-visit. This data never leaves your device and can be cleared at any time by
-clearing your browser or app data.</p>
+<p>The app stores some data locally on your device so that you can continue on
+your next visit: your current NC program and its file name (saved automatically
+while you edit), your lesson progress, and settings such as the theme, the
+language and the panels you opened. This data never leaves your device and can be
+cleared at any time by clearing your browser or app data.</p>
 
 <h2>Offline use</h2>
 <p>The website uses a service worker and the Android app includes its application
@@ -50,9 +63,9 @@ your device.</p>
 uses <a href="https://umami.is/privacy">Umami Cloud</a> for cookieless,
 anonymous usage statistics. These include page views, referrers, general browser,
 device and country information, plus fixed events for simulation runs and
-quality, explicit Refine use, first editor use, Tool Table use, and Learn lesson
-progress. We never include NC programs, filenames, tool values, free text, bug
-reports or user identifiers in analytics events.</p>
+quality, explicit Refine use, first editor use, Tool Table use, Learn lesson
+progress, and creating or opening a share link (only that it happened). We never include NC programs, filenames, tool values, share links, free text,
+bug reports or user identifiers in analytics events.</p>
 <p>The website is hosted on Cloudflare Workers, which may process standard server
 request logs (such as IP address and browser type) for security and reliability,
 as described in Cloudflare's own privacy policy. We do not use this data to

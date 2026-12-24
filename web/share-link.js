@@ -14,7 +14,7 @@ var SHARE_LONG_LINK = 8000;       // some mail and chat programs cut longer link
 var SHARE_MAX_NAME = 120;
 var SHARE_MAX_TOOLS = 30;         // the tool table holds at most 30 tools
 var SHARE_TOOL_KEYS = ['TYPE','NAME','L','R','R2','DL','DR','DR2','CUT','RCUTS','LCUTS',
-  'ANGLE','T_ANGLE','PITCH','TL','RT','TIME2','CUR_TIME','DOC'];
+  'ANGLE','T_ANGLE','PITCH','TL','RT','TIME2','DOC'];
 
 var _sharePending = null;         // a link that waits until the lesson is closed
 var _shareOverlay = null;
@@ -149,6 +149,7 @@ function validateSharePayload(obj){
   var tools = raw.map(function(t){
     if(!t || typeof t !== 'object' || Array.isArray(t)) throw _shareError('broken');
     var n = normalizeImportedTool(t);
+    n.CUR_TIME = 0; // tool life used on the sender's side; older links still carry it
     if(seen[n.T]) throw _shareError('broken');
     seen[n.T] = true;
     return n;
@@ -171,7 +172,9 @@ function shareCalledTools(code, library){
     var n = queue.shift();
     var t = library.find(function(x){ return x && x.T === n; });
     if(!t) continue;
-    out.push(JSON.parse(JSON.stringify(t)));
+    var copy = JSON.parse(JSON.stringify(t));
+    delete copy.CUR_TIME; // time in use belongs to this browser, not to the program
+    out.push(copy);
     if(t.RT && !want[t.RT]){ want[t.RT] = true; queue.push(t.RT); }
   }
   return out.sort(function(a, b){ return a.T - b.T; });
@@ -207,7 +210,7 @@ function shareMergeTools(plan, choices, library){
   plan.differing.forEach(function(d){
     if(choices && choices[d.tool.T] === 'link'){
       var at = next.findIndex(function(x){ return x && x.T === d.tool.T; });
-      next[at] = d.tool;
+      next[at] = Object.assign({}, d.tool, {CUR_TIME:next[at].CUR_TIME || 0});
     }
   });
   plan.added.forEach(function(t){ next.push(t); });

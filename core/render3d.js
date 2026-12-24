@@ -84,11 +84,7 @@ function _sectionMid(axis){
 function _sectionUpdateUI(){
   if(typeof document === 'undefined' || !document || !document.getElementById) return;
   var btn = document.getElementById('sectionBtn');
-  if(btn){
-    btn.style.borderColor = SECTION.on ? 'var(--accent)' : 'var(--border)';
-    btn.style.color       = SECTION.on ? 'var(--accent)' : 'var(--text3)';
-    if(btn.setAttribute) btn.setAttribute('aria-pressed', String(SECTION.on));
-  }
+  if(btn && btn.setAttribute) btn.setAttribute('aria-pressed', String(SECTION.on));
   var panel = document.getElementById('sectionPanel');
   var in3d = (typeof curView === 'undefined' || curView === '3d');
   if(panel){

@@ -26,6 +26,8 @@ function _simTr(key, fallback){
   return (typeof t === 'function') ? t(key, fallback) : fallback;
 }
 
+function refineButtonText(){ return _simTr('canvas.refine', '◆ Refine'); }
+
 function _fmtSimSec(sec){
   if(!isFinite(sec) || sec < 0) sec = 0;
   var total = Math.round(sec);
@@ -129,10 +131,6 @@ function updateScrubberUI(){
     var elSec = _simElapsedSec();
     var tTxt = _fmtSimSec(elSec) + ' / ' + _fmtSimSec(totSec);
     if(timeEl.textContent !== tTxt) timeEl.textContent = tTxt;
-  }
-  var backBtn = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('stepBackBtn') : null;
-  if(backBtn){
-    backBtn.disabled = (cur <= 0);
   }
 }
 
@@ -460,14 +458,14 @@ function seekToBlock(targetBlockIdx){
     if(typeof calcToolTimes === 'function') calcToolTimes(sub);
     if(typeof updateToolLegend === 'function') updateToolLegend();
     var rbDone = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('refineBtnCanvas') : null;
-    if(rbDone){ rbDone.style.display = prog.hasStock === false ? 'none' : ''; rbDone.disabled = false; rbDone.textContent = '◆ Refine'; }
+    if(rbDone){ rbDone.style.display = prog.hasStock === false ? 'none' : ''; rbDone.disabled = false; rbDone.textContent = refineButtonText(); }
   } else {
     mode = 'paused';
     var rbPause = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('refineBtnCanvas') : null;
     if(rbPause){
       var showRef = !!(typeof VX !== 'undefined' && VX && VX.hasCut && prog.hasStock !== false);
       rbPause.style.display = showRef ? '' : 'none';
-      if(showRef){ rbPause.disabled = false; rbPause.textContent = '◆ Refine'; }
+      if(showRef){ rbPause.disabled = false; rbPause.textContent = refineButtonText(); }
     }
     if(dispSeg){
       var src = (typeof _programRows === 'function') ? (_programRows().rows[dispSeg.srcLine] || '') : '';
@@ -509,31 +507,6 @@ function _validateSimStart(){
     return false;
   }
   return true;
-}
-
-function onStepBack(){
-  if(typeof cancelRefine === 'function') cancelRefine();
-  if(dirty || !prog){
-    if(!_validateSimStart()) return;
-    ensurePrepared();
-  }
-  var curBlock = _currentSimBlockIdx();
-  if(curBlock <= 0) return;
-  // M30 counts one block more, but its marker belongs to the block before it. So
-  // count from the last segment, otherwise the seek lands at the end again.
-  if(subIndex >= sub.length) curBlock = sub[sub.length - 1].blockIndex;
-  var prevBlock = 0;
-  var searchFrom = Math.min(subIndex - 1, sub.length - 1);
-  if(typeof subProgress === 'number' && subProgress > 0 && subIndex < sub.length){
-    searchFrom = subIndex;
-  }
-  for(var k = searchFrom; k >= 0; k--){
-    if(sub[k].blockIndex < curBlock){
-      prevBlock = sub[k].blockIndex;
-      break;
-    }
-  }
-  seekToBlock(prevBlock);
 }
 
 function onScrubBlock(val, immediate){
@@ -651,7 +624,7 @@ function onStop(){
     // Show refine button if there are cuts
     if(VX && (VX.hasCut || (VX.mesh && VX.mesh.visible !== false))){
       var rb=document.getElementById('refineBtnCanvas');
-      if(rb){ rb.style.display=''; rb.disabled=false; rb.textContent='◆ Refine'; }
+      if(rb){ rb.style.display=''; rb.disabled=false; rb.textContent=refineButtonText(); }
     }
     updateScrubberUI();
   }

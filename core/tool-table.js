@@ -1,5 +1,8 @@
 // tool-table -- web implementation; Android port intentionally deferred until acceptance.
 
+// German text of an interface string (web/i18n.js); English without it.
+function _toolT(s){ return typeof uiText==='function' ? uiText(s) : s; }
+
 function inferToolType(t){
   if(t && TOOL_TYPES.indexOf(t.TYPE)>=0) return t.TYPE;
   var r = (t&&t.R)||0, ta = (t&&t.T_ANGLE)||0;
@@ -11,8 +14,9 @@ function inferToolType(t){
 function getToolByNum(n){ return toolLibrary.find(function(t){ return t.T===n; })||null; }
 
 function nextFreeToolNumber(){
-  for(var n=1;n<=999;n++) if(!getToolByNum(n)) return n;
-  return 1000;
+  var n=1;
+  while(getToolByNum(n)) n++;
+  return n;
 }
 
 function toolEsc(value){
@@ -131,16 +135,16 @@ function renderToolForm(num, overrides){
     var _ftype = (type||'number');
     if(_ftype==='number'){ _ftype='text'; attrs += ' inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off"'; }
     return '<div class="tool-field">'
-      +'<label>'+label+'</label>'
+      +'<label>'+_toolT(label)+'</label>'
       +'<input id="tf_'+id+'" type="'+_ftype+'"'+attrs+' value="'+toolEsc(val)+'">'
-      +'<span class="field-desc">'+desc+'</span>'
+      +'<span class="field-desc">'+_toolT(desc)+'</span>'
       +'</div>';
   }
 
   var typeField = '<div class="tool-field">'
-    +'<label>TYPE — Tool type</label>'
+    +'<label>'+_toolT('TYPE — Tool type')+'</label>'
     +'<select id="tf_TYPE" onchange="toolTypeChanged()" style="font-family:var(--mono);font-size:12px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:3px 7px;">'
-    + TOOL_TYPES.map(function(ty){ return '<option value="'+ty+'"'+(ty===curType?' selected':'')+'>'+TOOL_TYPE_LABEL[ty]+'</option>'; }).join('')
+    + TOOL_TYPES.map(function(ty){ return '<option value="'+ty+'"'+(ty===curType?' selected':'')+'>'+_toolT(TOOL_TYPE_LABEL[ty])+'</option>'; }).join('')
     +'</select>'
     +'</div>';
 
@@ -156,7 +160,7 @@ function renderToolForm(num, overrides){
   }[curType];
 
   return '<div class="tool-form">'
-    +'<h3>'+(isNew?'New Tool':'T'+t.T+' — '+toolEsc(t.NAME))+'</h3>'
+    +'<h3>'+(isNew?_toolT('New Tool'):'T'+t.T+' — '+toolEsc(t.NAME))+'</h3>'
     +field('T',     'T — Tool number',       isNew?nextT:t.T,    'number', 'Tool number used in TOOL CALL', '1', 1, 32767)
     +typeField
     +field('NAME',  'NAME — Tool name',      fv('NAME',''),    'text',   'Max 32 chars, no spaces. E.g. END_MILL_D10')
@@ -183,9 +187,9 @@ function renderToolForm(num, overrides){
         var _lcVal = (_lcDef!==undefined && _lcDef!==null && _lcDef!=='') ? pFloat(_lcDef) : (isNew?5:(t.LCUTS||5));
         var _dia = (2*_lcVal*Math.tan(_h2));
         var _rNow = pFloat(fv('R',0.001))||0.001;
-        var _tipNote = (_rNow>0.01) ? (' Tip is flat/truncated, \u2300'+(2*_rNow).toFixed(2)+' mm, then widens to the max \u2300 above.') : '';
+        var _tipNote = (_rNow>0.01) ? ' '+_toolT('Tip is flat/truncated, ⌀{d} mm, then widens to the max ⌀ above.').replace('{d}',(2*_rNow).toFixed(2)) : '';
         return field('LCUTS', 'LCUTS — Tooth length (cone height) — required', _lcVal, 'number',
-          'Required. Cutting-edge height of the cone, measured from the imaginary sharp apex. Max diameter = 2\u00d7LCUTS\u00d7tan(T-ANGLE/2). For this tool: \u2300'+(_dia.toFixed(2))+' mm at full depth.'+_tipNote, '0.1');
+          _toolT('Required. Cutting-edge height of the cone, measured from the imaginary sharp apex. Max diameter = 2×LCUTS×tan(T-ANGLE/2). For this tool: ⌀{d} mm at full depth.').replace('{d}',_dia.toFixed(2))+_tipNote, '0.1');
       } else if(curType==='DRILL'){
         // Drill/reamer: R is authoritative (real radius) — LCUTS is just the real
         // cutting/flute height (e.g. ~6× diameter for a standard jobber drill).
@@ -195,7 +199,7 @@ function renderToolForm(num, overrides){
           'Real cutting-edge (flute) length along the tool axis — how deep this drill/reamer can cut. Typical rule of thumb: ~6\u00d7 diameter for a standard drill (e.g. \u00d88 mm \u2192 ~48 mm). Above it the shank does not cut: contact with stock is reported as a collision.', '0.1');
       } else if(_r2>0 && _r2>=_r){
         // ball nose: show R2, read-only
-        return '<div class="tool-field"><label>LCUTS — Tooth length</label><span style="font-family:var(--mono);font-size:12px;color:var(--text2);">'+_r2+' mm <span style="color:var(--text3);font-size:10px;">(auto: ball radius)</span></span></div>';
+        return '<div class="tool-field"><label>'+_toolT('LCUTS — Tooth length')+'</label><span style="font-family:var(--mono);font-size:12px;color:var(--text2);">'+_r2+' mm <span style="color:var(--text3);font-size:10px;">'+_toolT('(auto: ball radius)')+'</span></span></div>';
       } else {
         var _lcVal2 = (_lcDef!==undefined && _lcDef!==null && _lcDef!=='') ? _lcDef : (isNew?25:t.LCUTS);
         return field('LCUTS', 'LCUTS — Tooth length', _lcVal2, 'number', 'Cutting edge length along tool axis. Above it the shank does not cut: contact with stock is reported as a collision', '0.1');
@@ -204,17 +208,17 @@ function renderToolForm(num, overrides){
     +field('ANGLE',   'ANGLE — Max ramp angle (°)',    fv('ANGLE',3),        'number', 'Maximum helical plunge angle; Cycle 208 limits Q334 to this tool value when it is greater than 0.', '0.1', 0, 90)
     +field('T_ANGLE', 'T-ANGLE — Tool point angle (°)', fv('T_ANGLE', curType==='DRILL'?118:0), 'number', 'Full included angle of tool tip. Drill = 118°, center drill = 142°, countersink — any angle. 0 disables the conical tip (flat end mill / ball nose).', '0.1', 0, 170)
     +field('PITCH',   'PITCH — Thread pitch (mm)',      fv('PITCH',0),        'number', 'Optional tap pitch. Cycles 207 and 209 reject Q239 when its magnitude does not match a non-zero PITCH; Cycle 206 warns when Q206 / S does not match it.', '0.001', 0, 100)
-    +'<div class="tool-field"><label>TL — Tool locked</label>'
+    +'<div class="tool-field"><label>'+_toolT('TL — Tool locked')+'</label>'
       +'<input id="tf_TL" type="checkbox" '+((ov.hasOwnProperty('TL')?ov.TL:(!isNew&&t.TL))?'checked':'')+' style="width:auto;margin-top:4px;">'
-      +'<span class="field-desc">Lock tool to prevent use (e.g. after breakage)</span>'
+      +'<span class="field-desc">'+_toolT('Lock tool to prevent use (e.g. after breakage)')+'</span>'
     +'</div>'
     +field('RT',    'RT — Replacement tool', fv('RT',0),       'number', 'Unlocked replacement tool used automatically when this tool is locked. 0 = none')
     +field('TIME2',    'TIME2 — Max tool life (min)', fv('TIME2',100), 'number', 'When the completed simulation reaches this cutting-time limit, the tool is locked for the next run. 0 = no limit')
     +field('CUR_TIME', 'CUR.TIME — Current run cutting time (min)', fv('CUR_TIME',0), 'number', 'Cutting time calculated for the most recently completed simulation.', '0.1')
     +field('DOC',   'DOC — Comment',         fv('DOC',''),     'text',   'Free text comment, shown in table')
     +'<div class="tool-form-btns">'
-      +'<button class="tool-btn-save" onclick="toolSave('+(isNew?'null':num)+')">'+(isNew?'Add Tool':'Save Changes')+'</button>'
-      +'<button class="tool-btn-cancel" onclick="toolCancelEdit()">Cancel</button>'
+      +'<button class="tool-btn-save" onclick="toolSave('+(isNew?'null':num)+')">'+_toolT(isNew?'Add Tool':'Save Changes')+'</button>'
+      +'<button class="tool-btn-cancel" onclick="toolCancelEdit()">'+_toolT('Cancel')+'</button>'
     +'</div>'
     +'</div>';
 }
@@ -304,7 +308,7 @@ function toolEdit(num){
 }
 
 function toolDeleteConfirm(num, btn){
-  _editorConfirm('Delete T'+num+'?', function(){
+  _editorConfirm(_toolT('Delete {t}?').replace('{t}','T'+num), function(){
     toolLibrary = toolLibrary.filter(function(t){ return t.T!==num; });
     toolLibrary.forEach(function(t){ if(t.RT===num) t.RT=0; });
     invalidateToolTableState();
@@ -379,7 +383,7 @@ function renderToolsTab(){
   var activeNum = m ? parseInt(m[1]) : 0;
 
   var html = '';
-  html += '<div style="font-family:var(--mono);font-size:11px;color:var(--text3);margin-bottom:12px;">Select a tool to edit, or click <b style=\"color:var(--text2);\">+ Add tool</b> to create a new one. <span class="tt-help-hint">Choose <b style=\"color:var(--text2);\">Help → Hover help</b>, then point at any column header for an explanation.</span></div>';
+  html += '<div style="font-family:var(--mono);font-size:11px;color:var(--text3);margin-bottom:12px;">'+_toolT('Select a tool to edit, or click <b style="color:var(--text2);">+ Add tool</b> to create a new one.')+' <span class="tt-help-hint">'+_toolT('Choose <b style="color:var(--text2);">Help → Hover help</b>, then point at any column header for an explanation.')+'</span></div>';
   html += '<div>';
 
   // Left: table
@@ -399,14 +403,14 @@ function renderToolsTab(){
   TOOL_TYPES.forEach(function(grp){
     var rows = toolLibrary.filter(function(t){ return t && t.T && inferToolType(t)===grp; });
     if(!rows.length) return;
-    html += '<tr class="tool-group-row"><td colspan="'+TOOLS_COLSPAN+'" style="font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.3px;color:'+TOOL_TYPE_COLOR[grp]+';background:var(--bg2,rgba(128,128,128,.08));padding:5px 8px;border-top:1px solid var(--border);">'+groupDesc[grp]+'</td></tr>';
+    html += '<tr class="tool-group-row"><td colspan="'+TOOLS_COLSPAN+'" style="font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.3px;color:'+TOOL_TYPE_COLOR[grp]+';background:var(--bg2,rgba(128,128,128,.08));padding:5px 8px;border-top:1px solid var(--border);">'+_toolT(groupDesc[grp])+'</td></tr>';
     rows.forEach(function(t){
     var active = t.T === activeNum;
     html += '<tr class="'+(active?'active-tool':'')+'">';
     var _tc2 = TOOL_CUT_COLORS[(t.T-1)%TOOL_CUT_COLORS.length];
     var _hex2 = '#'+[_tc2[0],_tc2[1],_tc2[2]].map(function(v){ return ('0'+Math.round(v*255).toString(16)).slice(-2); }).join('');
     html += '<td class="tool-num"><span class="tool-swatch" style="background:'+_hex2+'"></span>'+(active?'▶ ':'')+t.T+'</td>';
-    html += '<td><span style="display:inline-block;font-size:9px;font-weight:600;padding:1px 6px;border-radius:9px;color:#fff;background:'+TOOL_TYPE_COLOR[grp]+';">'+TOOL_TYPE_LABEL[grp]+'</span></td>';
+    html += '<td><span style="display:inline-block;font-size:9px;font-weight:600;padding:1px 6px;border-radius:9px;color:#fff;background:'+TOOL_TYPE_COLOR[grp]+';">'+_toolT(TOOL_TYPE_LABEL[grp])+'</span></td>';
     html += '<td>'+toolEsc(t.NAME)+'</td>';
     html += '<td>'+t.L+'</td>';
     html += '<td>'+t.R+'</td>';
@@ -432,19 +436,19 @@ function renderToolsTab(){
       +_ct.toFixed(1)+'</div></td>';
     html += '<td style="color:var(--text3)">'+toolEsc(t.DOC)+'</td>';
     html += '<td class="tool-actions">'
-      +'<button class="tool-act-btn" onclick="toolEdit('+t.T+')">Edit</button>'
-      +'<button class="tool-act-btn del" onclick="toolDeleteConfirm('+t.T+', this)">Del</button>'
+      +'<button class="tool-act-btn" onclick="toolEdit('+t.T+')">'+_toolT('Edit')+'</button>'
+      +'<button class="tool-act-btn del" onclick="toolDeleteConfirm('+t.T+', this)">'+_toolT('Del')+'</button>'
       +'</td>';
     html += '</tr>';
     });
   });
   html += '</tbody></table>';
   html += '<br><div style="display:flex;gap:8px;margin-top:4px;align-items:center;flex-wrap:wrap;">'
-    +'<button class="tool-act-btn" style="font-size:10px;padding:4px 12px;" onclick="toolAddNew()">+ Add tool</button>'
-    +'<button class="tool-act-btn" style="font-size:10px;padding:4px 10px;" onclick="toolTableExport()" title="Export as .tnt JSON">&#8595; Export</button>'
-    +'<button class="tool-act-btn" style="font-size:10px;padding:4px 10px;" onclick="toolTableImport()" title="Import .tnt JSON">&#8593; Import</button>'
+    +'<button class="tool-act-btn" style="font-size:10px;padding:4px 12px;" onclick="toolAddNew()">'+_toolT('+ Add tool')+'</button>'
+    +'<button class="tool-act-btn" style="font-size:10px;padding:4px 10px;" onclick="toolTableExport()" title="'+_toolT('Export as .tnt JSON')+'">&#8595; '+_toolT('Export')+'</button>'
+    +'<button class="tool-act-btn" style="font-size:10px;padding:4px 10px;" onclick="toolTableImport()" title="'+_toolT('Import .tnt JSON')+'">&#8593; '+_toolT('Import')+'</button>'
     +'<input type="file" id="toolImportInput" accept="application/json,text/plain,.json,.tnt,.txt" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;left:-9999px;" onchange="onToolImportFile(event)">'
-    +'<span style="font-family:var(--mono);font-size:10px;color:var(--text3);">Export / Import is for this simulator only — it saves the table as a .tnt JSON file, not a real control tool table.</span>'
+    +'<span style="font-family:var(--mono);font-size:10px;color:var(--text3);">'+_toolT('Export / Import is for this simulator only — it saves the table as a .tnt JSON file, not a real control tool table.')+'</span>'
     +'</div>';
   html += '</div>';
 
@@ -478,11 +482,11 @@ function insertToolDef(){
     +'<button style="font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 6px;margin-left:auto;" onclick="closeCtxPanel()">\u2715</button>'
     +'</div>'
     +'<div class="ctx-row2">'
-    +'<span class="fbar-label" style="color:var(--text3);font-size:11px;">Pre-load tool:</span>'
+    +'<span class="fbar-label" style="color:var(--text3);font-size:11px;">'+_toolT('Pre-load tool:')+'</span>'
     +(sorted.length
         ? '<select id="toolDefPicker" style="flex:1;font-family:var(--mono);font-size:12px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;">'+opts+'</select>'
-        : '<span style="font-family:var(--mono);font-size:11px;color:var(--text3);flex:1;">No tools in Tool Table yet</span>')
-    +'<button class="fbar-done" onclick="confirmToolDef()"'+(sorted.length?'':' disabled')+'>Insert</button>'
+        : '<span style="font-family:var(--mono);font-size:11px;color:var(--text3);flex:1;">'+_toolT('No tools in Tool Table yet')+'</span>')
+    +'<button class="fbar-done" onclick="confirmToolDef()"'+(sorted.length?'':' disabled')+'>'+_toolT('Insert')+'</button>'
     +'</div>';
 }
 
@@ -491,7 +495,7 @@ function confirmToolDef(){
   var t = picker ? picker.value : '';
   closeCtxPanel();
   if(!t) return;
-  insertKey('TOOL DEF '+t+' ; '+TOOL_DEF_DESC);
+  insertKey('TOOL DEF '+t+' ; '+_toolT(TOOL_DEF_DESC));
 }
 
 function openToolDefEdit(lineIdx){
@@ -511,11 +515,11 @@ function openToolDefEdit(lineIdx){
     +'<button style="font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 6px;margin-left:auto;" onclick="closeCtxPanel()">\u2715</button>'
     +'</div>'
     +'<div class="ctx-row2">'
-    +'<span class="fbar-label" style="color:var(--text3);font-size:11px;">Pre-load tool:</span>'
+    +'<span class="fbar-label" style="color:var(--text3);font-size:11px;">'+_toolT('Pre-load tool:')+'</span>'
     +(sorted.length
         ? '<select id="toolDefPicker" style="flex:1;font-family:var(--mono);font-size:12px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;">'+opts+'</select>'
-        : '<span style="font-family:var(--mono);font-size:11px;color:var(--text3);flex:1;">No tools in Tool Table yet</span>')
-    +'<button class="fbar-done" onclick="confirmToolDefEdit()"'+(sorted.length?'':' disabled')+'>Done</button>'
+        : '<span style="font-family:var(--mono);font-size:11px;color:var(--text3);flex:1;">'+_toolT('No tools in Tool Table yet')+'</span>')
+    +'<button class="fbar-done" onclick="confirmToolDefEdit()"'+(sorted.length?'':' disabled')+'>'+_toolT('Done')+'</button>'
     +'</div>';
 }
 
@@ -526,7 +530,7 @@ function confirmToolDefEdit(){
   if(!t){ closeCtxPanel(); return; }
   _undoPush();
   var lines = codeEl.value.split('\n');
-  lines[_toolDefEditLine] = 'TOOL DEF '+t+' ; '+TOOL_DEF_DESC;
+  lines[_toolDefEditLine] = 'TOOL DEF '+t+' ; '+_toolT(TOOL_DEF_DESC);
   codeEl.value = lines.join('\n');
   if(typeof syncEditorSelection==='function') syncEditorSelection(_programLineOffset(lines,_toolDefEditLine));
   _toolDefEditLine = -1;
@@ -559,7 +563,7 @@ function openToolPicker(){
 
   overlay.innerHTML = '<div style="background:var(--surface2);border-radius:14px;width:90%;max-width:380px;max-height:70vh;overflow-y:auto;box-shadow:0 8px 32px rgba(0,0,0,.5);">'
     +'<div style="padding:14px 20px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:12px;color:var(--text3);display:flex;justify-content:space-between;align-items:center;">'
-    +'<span>Select tool</span>'
+    +'<span>'+_toolT('Select tool')+'</span>'
     +'<button onclick="document.getElementById(\'_toolPickerOverlay\').remove()" style="background:none;border:none;color:var(--text3);font-size:20px;cursor:pointer;padding:0 4px;">✕</button>'
     +'</div>'
     +rows
@@ -639,7 +643,7 @@ function calcEstTime(subArr){
   if(h>0) parts.push(h+'h');
   if(m>0||h>0) parts.push(m+'m');
   parts.push(s2+'s');
-  el.textContent='\u23F1 est. '+parts.join(' ');
+  el.textContent='\u23F1 '+_toolT('est.')+' '+parts.join(' ');
 }
 
 function buildToolIntoGroup(group, toolNum){

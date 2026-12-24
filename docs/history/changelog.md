@@ -1463,5 +1463,39 @@ History through v0.845 is preserved in
   tools. Segments carry `modalM` for the status card; `viewHintHtml()` is the
   only source of the 3D hint. `highlightActiveLine()` gives the gutter the scroll
   position the text really has (it ran up to a row ahead). `#blockCount` and
-  `#stepBackBtn` are hidden by CSS (owner's choice). Run to cursor and F4 removed.
+  `#stepBackBtn` are hidden by CSS (owner's choice; the button is gone since 2026-12-24, see below). Run to cursor and F4 removed.
   `endSimulationForNewProgram()` rewinds when the editor gets another program. Cache v139.
+- Audit before the release, 2026-12-24, with programs of real parts, the Klartext
+  Portal and CAM posts. Import and flow: `~` continues any block, a trailing
+  decimal point and a decimal comma, `Q208=MAX`, `S(VC=...)` for the active tool,
+  blocks without `L`, spaces in the program name. Q parameters in `CALL LBL`,
+  `REP`, `GOTO LBL` and `TOOL CALL`; `Q108` to `Q111`, `Q113`, `Q114` and `Q120` to
+  `Q122` have values, `QR` without a value is 0 with a warning. A Q assignment
+  directly behind a cycle belongs to the program, and a cycle parameter changed
+  after the definition counts. `M99` may stand alone in a block.
+- Arcs: the end point of `C` may lie up to 0.016 mm off the circle. `readPole()` and
+  `readUprightMove()` give `CC`, `C`, `CP` and `LP` the planes Z/X and Y/Z, without
+  helix and RL/RR.
+- Contours: `slContourFlow()` runs `CALL LBL` and `FN 9` to `FN 12` in a subprogram,
+  `slContourTokenFault()` reports typing errors, `slTrimOverlap()` closes a contour
+  whose end overlaps its start. RL/RR in the second block, `C DR+` as a full circle
+  and a negative radius with Q3 are accepted.
+- Cycles: 233 returns Q200 above the last layer with Q389 = 2 or 3 and makes no
+  rapid move through material; 201 takes Q208 FMAX and FAUTO; Q369 may equal the
+  depth; the validator passes the values of 220 and 221 on. A tool change below the
+  top of the blank raises the tool first, and a cycle call with a stopped spindle
+  is a warning.
+- Live cutting and `REFINE_WORKER_CODE` give the same grid, cut codes and mesh
+  (`tests/refine-parity.test.js`): LCUTS 0 means 99999 in both, a tool with R 0 keeps
+  its radius, R2 includes DR2, and Refine keeps the collision cells (254).
+- Share link: Umami no longer gets the fragment, `CUR_TIME` is not sent. The privacy
+  page describes share links, local storage and the analytics events.
+- Editor: opening a guided block rewrites it, so `guidedKeepsBlock()` leaves a block
+  that would lose a word as text; `builderFields()` offers `C` either `Z` or `LIN_Z`
+  from the plane of the last `CC`; `LP` has a field for the radius
+  compensation. An Undo entry that replaced the whole program keeps its name and
+  demo. `#editScrollRail`, `#stepBackBtn` and `onStepBack()` are removed.
+- German: `uiText('English source')` with `UI_TEXT.de` in `web/i18n.js` for the panels of
+  the editor and the tool table; `tests/i18n-de.test.js` finds missing and unused texts.
+  Messages of the check and the status bar stay in English.
+- Ten new regression files; all 88 Node test files pass.

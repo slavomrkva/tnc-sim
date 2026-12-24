@@ -1,5 +1,8 @@
 // block-form-panel -- verified byte-for-byte identical between web and android repos.
 
+// German text of an interface string (web/i18n.js); English without it.
+function _blkT(s){ return typeof uiText==='function' ? uiText(s) : s; }
+
 function getBlkClickedAxis(lineText, posInLine){
   var tokens=[], re=/\S+/g, m;
   while((m=re.exec(lineText))!==null){
@@ -86,11 +89,11 @@ function renderBlkPanel(){
       +'<span style="font-family:var(--mono);font-size:11px;color:var(--text2);">BLK FORM</span>'
       +'<button class="fbar-crumb-btn'+(BLK.shape==='BOX'?' active':'')+'" onclick="blkSetShape(\'BOX\')">BOX</button>'
       +'<button class="fbar-crumb-btn'+(BLK.shape==='CYL'?' active':'')+'" onclick="blkSetShape(\'CYL\')">CYL</button>'
-      +'<button class="fbar-done" onclick="blkNextStep()">Next ›</button>'
+      +'<button class="fbar-done" onclick="blkNextStep()">'+_blkT('Next ›')+'</button>'
       +'<button style="font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 6px;" onclick="closeCtxPanel()">✕</button>'
       +'</div>'
       +'<div class="ctx-row2">'
-      +'<span class="fbar-label" style="color:var(--text3);font-size:11px;">'+(BLK.shape==='BOX'?'Rectangular block — define min and max corners':'Cylindrical blank — define center, height and radius')+'</span>'
+      +'<span class="fbar-label" style="color:var(--text3);font-size:11px;">'+_blkT(BLK.shape==='BOX'?'Rectangular block — define min and max corners':'Cylindrical blank — define center, height and radius')+'</span>'
       +'</div>';
   } else {
     var fi = BLK.step - 1;
@@ -103,14 +106,14 @@ function renderBlkPanel(){
     var isLast = fi === fields.length - 1;
     var isEditingExisting = (BLK.editLine !== null);
     var doneAction = isEditingExisting ? 'insertBlkForm()' : (isLast ? 'insertBlkForm()' : 'blkNextStep()');
-    var doneLabel  = isEditingExisting ? 'Done' : (isLast ? 'Insert' : 'Done');
+    var doneLabel  = _blkT(!isEditingExisting && isLast ? 'Insert' : 'Done');
     panel.innerHTML =
       '<div class="ctx-row1">' + crumbs
       +'<button style="font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 6px;margin-left:auto;" onclick="closeCtxPanel()">✕</button>'
       +'</div>'
       +'<div class="ctx-row2">'
       +'<button class="fbar-nav" onclick="blkStepRel(-1)">&#9664;</button>'
-      +'<span class="fbar-pfx">'+f.lbl+'</span>'
+      +'<span class="fbar-pfx" title="'+_blkT(f.prompt)+'">'+f.lbl+'</span>'
       +'<input id="blkFbarVal" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off"'
       +' value="'+val+'"'
       +' style="font-family:var(--mono);font-size:14px;color:var(--text);flex:1;min-width:40px;padding:6px 8px;background:var(--bg);border:1px solid var(--accent3);border-radius:6px;outline:none;"'

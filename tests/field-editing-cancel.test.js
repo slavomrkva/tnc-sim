@@ -64,7 +64,7 @@ function lineOffset(value,index){
   return value.split('\n').slice(0,index).join('\n').length+(index?1:0);
 }
 
-assert.match(fieldSource, /onclick="cancelFieldMode\(\)"[^>]*aria-label="Cancel input"/,
+assert.match(fieldSource, /onclick="cancelFieldMode\(\)"[^>]*aria-label="'\+_fieldT\('Cancel input'\)\+'"/,
   'the guided-panel X is wired to transaction cancel, not Done');
 
 const pathBuilders=[

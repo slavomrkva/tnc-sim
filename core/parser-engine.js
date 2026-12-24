@@ -8305,7 +8305,7 @@ function cancelRefine(){
   }
   if(typeof _hideRefineIndicator==='function') _hideRefineIndicator();
   var btn=document.getElementById('refineBtnCanvas');
-  if(btn){ btn.disabled=false; btn.textContent='◆ Refine'; }
+  if(btn){ btn.disabled=false; btn.textContent=refineButtonText(); }
 }
 
 function isCurrentRefine(job){
@@ -8351,7 +8351,7 @@ function triggerRefine(){
   var w = max.x-min.x, d = max.y-min.y, h = max.z-min.z;
   var hiPlan=planRefineVoxelGrid(w,d,h,VX_QUALITY);
   if(!hiPlan){
-    if(btn){ btn.disabled=false; btn.textContent='◆ Refine'; }
+    if(btn){ btn.disabled=false; btn.textContent=refineButtonText(); }
     _hideRefineIndicator();
     updateStatus('Refine could not plan a valid voxel grid', false);
     return;
@@ -8365,7 +8365,7 @@ function triggerRefine(){
   var toolsMap = {};
   // Table values only — physical tool. Programmed TOOL CALL deltas travel
   // per-segment (dlPgm) in subArr; DR(pgm) is already baked into the offset path.
-  toolLibrary.forEach(function(t){ if(t&&t.T) toolsMap[t.T]={TYPE:(t.TYPE||inferToolType(t)),R:t.R||5,R2:t.R2||0,T_ANGLE:t.T_ANGLE||0,LCUTS:t.LCUTS||99999,L:t.L||0,DL:t.DL||0,DR:(t.DR||0),DR2:(t.DR2||0)}; });
+  toolLibrary.forEach(function(t){ if(t&&t.T) toolsMap[t.T]={TYPE:(t.TYPE||inferToolType(t)),R:(t.R>=0?t.R:5),R2:t.R2||0,T_ANGLE:t.T_ANGLE||0,LCUTS:t.LCUTS||99999,L:t.L||0,DL:t.DL||0,DR:(t.DR||0),DR2:(t.DR2||0)}; });
 
   // Serialize sub[] — only what worker needs
   var executedCount = (mode==='idle'||mode==='done') ? (subIndex>0?subIndex:sub.length) : subIndex;
@@ -8667,7 +8667,7 @@ function commitSeg(sm){
   var _drTab = (_ttype==='MILL' && _ct) ? (_ct.DR||0) : 0;
   var _dr2Tab = _ct ? (_ct.DR2||0) : 0;
   var _shape = null;
-  var _lcuts = _ct ? (_ct.LCUTS||(_ct.R*999)) : TOOL_R*999;
+  var _lcuts = (_ct && _ct.LCUTS) || 99999; // no value: no shank, as in Refine
   if(_ct && _ct.R2 > 0 && _ct.R2 < _ct.R){
     _shape = {type:'torus', r2:Math.max(0.01, _ct.R2 + _dr2Tab), lcuts:_lcuts};
   } else if(_ct && _ct.R2 > 0 && _ct.R2 >= _ct.R){

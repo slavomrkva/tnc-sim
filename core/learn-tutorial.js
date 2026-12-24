@@ -1427,7 +1427,7 @@ function learnSolve(){
 }
 
 function learnResetProgress(){
-  if(!confirm('Reset all lesson progress?')) return;
+  if(!confirm(_lt('learn.resetConfirm', 'Reset all lesson progress?'))) return;
   try { localStorage.removeItem('tnc_learn'); } catch(e){}
   try { localStorage.removeItem('tnc_learn_coach'); } catch(e){}
   learnRender();

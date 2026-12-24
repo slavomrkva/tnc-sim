@@ -1,5 +1,8 @@
 // mcode-panel -- verified byte-for-byte identical between web and android repos.
 
+// German text of an interface string (web/i18n.js); English without it.
+function _mT(s){ return typeof uiText==='function' ? uiText(s) : s; }
+
 function openMCodesList(){
   var old = document.getElementById('_mCodesOverlay');
   if(old){ old.remove(); return; }
@@ -17,7 +20,7 @@ function openMCodesList(){
 
   overlay.innerHTML = '<div style="background:var(--surface2);border-radius:14px;width:90%;max-width:460px;max-height:75vh;overflow-y:auto;box-shadow:0 8px 32px rgba(0,0,0,.5);">'
     +'<div style="position:sticky;top:0;background:var(--surface2);padding:14px 20px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:12px;color:var(--text3);display:flex;justify-content:space-between;align-items:center;">'
-    +'<span>All defined M functions ('+M_DEFS.length+')</span>'
+    +'<span>'+_mT('All defined M functions')+' ('+M_DEFS.length+')</span>'
     +'<button onclick="document.getElementById(\'_mCodesOverlay\').remove()" style="background:none;border:none;color:var(--text3);font-size:20px;cursor:pointer;padding:0 4px;">\u2715</button>'
     +'</div>'
     +rows
@@ -75,13 +78,13 @@ function openMPanel(){
   var curInPanel = curCode && M_PANEL_CODES.indexOf(curCode) >= 0;
   var curNum = (curCode && !curInPanel) ? curCode.replace(/^M/i,'') : '';
 
-  var opts = '<option value="">— Select M function —</option>' + panelDefs.map(function(d){
+  var opts = '<option value="">'+_mT('— Select M function —')+'</option>' + panelDefs.map(function(d){
     return '<option value="'+d.m+'"'+(curInPanel && d.m===curCode?' selected':'')+'>'+d.m+' — '+d.desc+'</option>';
   }).join('');
 
   panel.innerHTML =
     '<div class="ctx-row1">'
-    +'<span style="font-family:var(--mono);font-size:11px;color:var(--text2);">M function</span>'
+    +'<span style="font-family:var(--mono);font-size:11px;color:var(--text2);">'+_mT('M function')+'</span>'
     +'<button style="margin-left:auto;font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 6px;" onclick="closeCtxPanel()">&#10005;</button>'
     +'</div>'
     +'<div class="ctx-row2" style="flex-direction:column;align-items:stretch;gap:6px;">'
@@ -91,7 +94,7 @@ function openMPanel(){
     +'<div style="display:flex;align-items:center;gap:4px;">'
     +'<span style="font-family:var(--mono);font-size:11px;color:var(--text3);">M</span>'
     +'<input id="mCustomInput" type="text" inputmode="numeric" placeholder="…" value="'+curNum+'" style="width:60px;font-family:var(--mono);font-size:12px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:4px 8px;outline:none;" oninput="_mManualDescUpdate()" onkeydown="if(event.key===\'Enter\'){event.preventDefault();_mPanelConfirm();}">'
-    +'<button class="fbar-done" onclick="_mPanelConfirm()">'+(_mEditLine>=0?'Done':'Insert')+'</button>'
+    +'<button class="fbar-done" onclick="_mPanelConfirm()">'+_mT(_mEditLine>=0?'Done':'Insert')+'</button>'
     +'</div>'
     +'<span id="mManualDesc" style="font-family:var(--mono);font-size:11px;color:var(--text3);min-height:14px;"></span>'
     +'</div>';
@@ -105,7 +108,7 @@ function _mManualDescUpdate(){
   var v = input.value.trim();
   if(!v){ descEl.textContent = ''; return; }
   var desc = _mDescFor('M'+v.replace(/^M/i,''));
-  descEl.textContent = desc ? desc : 'Unknown M function';
+  descEl.textContent = desc ? desc : _mT('Unknown M function');
 }
 
 function _mPanelConfirm(){

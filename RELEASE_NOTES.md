@@ -77,6 +77,29 @@ in `NOTES.md`; this file is the short, human-readable history.
   cycles and similar blocks are skipped with a warning instead of an error.
 - The Problems panel then says that the program contains unsupported functions
   and that they are ignored.
+- More blocks of real programs work: `M99` alone in a block, Q parameters in
+  `CALL LBL`, `REP`, jumps and `TOOL CALL`, `~` at the end of any row, `LBL 01`
+  for `LBL 1`, the parameters `Q108` to `Q122` of the control, and a cycle
+  parameter that the program changes after the definition.
+- Arcs in the planes X/Z and Y/Z: with `CC X… Z…` or `CC Y… Z…`, `C`, `CP` and
+  `LP` move upright, for example to enter a thread. The CC and C panels have a
+  Z field for them.
+- Contour subprograms may use `CALL LBL`, `FN 9` to `FN 12` and `RL`/`RR` in the
+  second block, and the end of a contour may overlap its start. A typing error
+  in a contour is now reported instead of changing the shape.
+- The allowance `Q369` may be as large as the whole depth, for floor finishing
+  only.
+- A tool changed below the top of the blank is raised first, with a warning, so
+  the next rapid move no longer cuts through the part. A cycle call without
+  `M3` or `M4` also gives a warning.
+- Opening a block in the guided editor no longer drops anything from it. A
+  block with a word that has no field, such as a rotary axis, is edited as text.
+- Undo after an import, a share link, a demo, Reset or Clear also brings back
+  the name of the program.
+- With German selected, the panels of the editor, the tool table and its form
+  are now German too. Error messages stay in English.
+- The colours after Refine now match those during the run, and collisions stay
+  red.
 - "Saved" beside the file name is no longer cut in the middle of the time.
 - Program text no longer shows below the editor's horizontal scrollbar.
 - Reset above the 3D view also scrolls the editor to the first block. Loading,

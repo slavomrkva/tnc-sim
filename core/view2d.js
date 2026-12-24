@@ -200,7 +200,8 @@ function _v2dHitTest(sx, sy, t, maxDistPx){
 function _v2dEffectiveRadius(seg){
   var tn = (seg && seg.toolNum) ? seg.toolNum : (typeof activeToolNum === 'number' ? activeToolNum : 1);
   var t = (typeof getToolByNum === 'function') ? getToolByNum(tn) : null;
-  if(t) return Math.max(0, (t.R || 0) + (t.DR || 0) + (seg && seg.drPgm ? seg.drPgm : 0));
+  // The table DR widens milling tools only, as in effectiveToolRadius().
+  if(t) return Math.max(0, (t.R || 0) + (inferToolType(t) === 'MILL' ? (t.DR || 0) : 0) + (seg && seg.drPgm ? seg.drPgm : 0));
   return (typeof TOOL_R === 'number') ? TOOL_R : 0;
 }
 
@@ -586,10 +587,13 @@ function init2dInteractions(){
   });
 }
 
+// German text of an interface string (web/i18n.js); English without it.
+function _viewT(s){ return typeof uiText==='function' ? uiText(s) : s; }
+
 function togglePaths(){
   pathsVisible = !pathsVisible;
   var btn = document.getElementById('pathToggle');
-  if(btn) btn.textContent = pathsVisible ? '⛶ Path' : '⛶ Path off';
+  if(btn) btn.textContent = _viewT(pathsVisible ? '⛶ Path' : '⛶ Path off');
   if(btn) btn.style.opacity = pathsVisible ? '1' : '0.5';
   // Toggle feed and rapid path visibility
   if(feedBuf && feedBuf.seg) feedBuf.seg.visible = pathsVisible;
@@ -631,7 +635,7 @@ function updateToolLegend(){
   }
   if(!used.length){ el.innerHTML=''; el.style.display='none'; return; }
 
-  var html = '<div style="font-size:9px;color:var(--text3);margin-bottom:5px;letter-spacing:.05em;">TOOLS USED</div>';
+  var html = '<div style="font-size:9px;color:var(--text3);margin-bottom:5px;letter-spacing:.05em;">'+_viewT('TOOLS USED')+'</div>';
   used.forEach(function(tn){
     var t = getToolByNum(tn);
     var hex = '#'+('000000'+getToolColor3(tn).toString(16)).slice(-6);

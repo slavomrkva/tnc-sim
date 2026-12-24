@@ -78,10 +78,7 @@ function toggleMeasure(){
   measureMode = !measureMode;
   _measureNotice = '';
   var btn = document.getElementById('measureBtn');
-  if(btn){
-    btn.style.borderColor = measureMode ? 'var(--accent)' : 'var(--border)';
-    btn.style.color       = measureMode ? 'var(--accent)' : 'var(--text3)';
-  }
+  if(btn && btn.setAttribute) btn.setAttribute('aria-pressed', String(measureMode));
   if(measureMode){
     renderMeasureOverlay();
     // show existing markers

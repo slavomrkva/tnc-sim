@@ -1,5 +1,8 @@
 // field-editing -- verified byte-for-byte identical between web and android repos.
 
+// German text of an interface string (web/i18n.js); English without it.
+function _fieldT(s){ return typeof uiText==='function' ? uiText(s) : s; }
+
 function _qpPanelOpen(){ return !!document.getElementById('qpFbarVal'); }
 
 // The compact native select remains on touch layouts, where it keeps the F
@@ -78,11 +81,11 @@ function buildKeypad(){
   ALL_KEYS=[];
   var html='';
 
-  html+='<div class="kp-sec-title">Path functions</div><div class="kp-row">';
+  html+='<div class="kp-sec-title">'+_fieldT('Path functions')+'</div><div class="kp-row">';
   PATH_KEYS.forEach(function(k){
     var idx=ALL_KEYS.push({code:k.code,key:k.l,bld:k.bld,apprDepPicker:k.apprDepPicker})-1;
     var cls=(k.dis?'dis':'off')+(k.apprDepPicker?' appr-dep-key':(k.l.length>4?' path-wide':''));
-    var pickerAttrs=k.apprDepPicker?' id="apprDepKey" aria-haspopup="dialog" aria-controls="apprDepPicker" aria-expanded="false" aria-label="APPR/DEP functions"':'';
+    var pickerAttrs=k.apprDepPicker?' id="apprDepKey" aria-haspopup="dialog" aria-controls="apprDepPicker" aria-expanded="false" aria-label="'+_fieldT('APPR/DEP functions')+'"':'';
     var labelHtml=k.apprDepPicker?'<span class="kl"><span>APPR</span><span>DEP</span></span>':'<span class="kl">'+k.l+'</span>';
     html+='<button class="key '+cls+'"'+(k.dis?' disabled':'')+' data-idx="'+idx+'" title="'+k.l+'"'+pickerAttrs+'>'+kpIcon(k.icon)+labelHtml+'</button>';
   });
@@ -90,9 +93,9 @@ function buildKeypad(){
     var idx=ALL_KEYS.push({code:k.code,key:k.l,mPicker:k.mPicker,qParam:k.qParam})-1;
     var isPiColor = !k.mPicker && !k.qParam;
     var cls=(k.dis?'dis':(isPiColor?'pi-key':'off'))+' pi-key-slot';
-    html+='<button class="key '+cls+'"'+(k.dis?' disabled':'')+' data-idx="'+idx+'" title="'+k.sub+'"><span class="kl">'+k.l+'</span></button>';
+    html+='<button class="key '+cls+'"'+(k.dis?' disabled':'')+' data-idx="'+idx+'" title="'+_fieldT(k.sub)+'"><span class="kl">'+k.l+'</span></button>';
   });
-  html+='</div><div class="kp-sec-title">Program &amp; tools</div><div class="kp-grid prog">';
+  html+='</div><div class="kp-sec-title">'+_fieldT('Program &amp; tools')+'</div><div class="kp-grid prog">';
   PROG_KEYS.forEach(function(k){
     var idx=ALL_KEYS.push({code:k.code,key:k.l,bld:k.bld,cyclPicker:k.cyclPicker,blkForm:k.blkForm,mPicker:k.mPicker,qParam:k.qParam,toolDef:k.toolDef})-1;
     var cls='off prog'+(k.dis?' dis':'');
@@ -163,7 +166,8 @@ function fieldAllowsIncremental(builderKey, field){
   if(!field || field.type!=='coord') return false;
   var p=String(field.p||'').toUpperCase();
   if(builderKey==='L') return /^[XYZABC]$/.test(p);
-  if(/^(?:CC|C|CR|CT)$/.test(builderKey)) return /^[XY]$/.test(p);
+  if(/^CC?$/.test(builderKey)) return /^[XYZ]$/.test(p);
+  if(/^C[RT]$/.test(builderKey)) return /^[XY]$/.test(p);
   if(builderKey==='P') return p==='PA';
   if(builderKey==='CP') return p==='PA'||p==='Z';
   if(/^APPR (?:LT|LN|CT|LCT)$/.test(builderKey)) return /^[XYZ]$/.test(p);
@@ -199,7 +203,8 @@ function toggleIncrementalToken(){
   var trimmed=line.trim();
   var coordRe=null;
   if(/^L\b/i.test(trimmed)) coordRe=/\bI?[XYZABC][+\-]?\d+(?:\.\d+)?/gi;
-  else if(/^(?:CC|C|CR|CT)\b/i.test(trimmed)) coordRe=/\bI?[XY][+\-]?\d+(?:\.\d+)?/gi;
+  else if(/^CC?\b/i.test(trimmed)) coordRe=/\bI?[XYZ][+\-]?\d+(?:\.\d+)?/gi;
+  else if(/^C[RT]\b/i.test(trimmed)) coordRe=/\bI?[XY][+\-]?\d+(?:\.\d+)?/gi;
   else if(/^LP\b/i.test(trimmed)) coordRe=/\bI?PA[+\-]?\d+(?:\.\d+)?/gi;
   else if(/^CP\b/i.test(trimmed)) coordRe=/\b(?:I?PA|I?Z)[+\-]?\d+(?:\.\d+)?/gi;
   else return;
@@ -247,7 +252,7 @@ function toggleIncrementalToken(){
     try{ codeEl.setSelectionRange(tokStart+1, tokStart+1); }catch(e){}
     var info=getCaretLine();
     if(info){
-      var fields=parseExistingLine(info.lineText, info.builderKey);
+      var fields=parseExistingLine(info.lineText, info.builderKey, builderFields(info.builderKey, info.lineText, info.lineStart));
       FM.fields=fields;
       FM.lineLen=info.lineLen;
       // nájdi idx aktuálneho poľa podľa bare názvu
@@ -398,9 +403,9 @@ function renderFbar(){
   html+='<div class="ctx-row1">';
   FM.fields.forEach(function(g,gi){
     var lbl2=g.type==='rc'?'R':(g.lbl||g.p||'val');
-    html+='<button class="fbar-crumb-btn'+(gi===FM.idx?' active':'')+'" onclick="selectField('+gi+')" title="'+g.prompt+'">'+lbl2+'</button>';
+    html+='<button class="fbar-crumb-btn'+(gi===FM.idx?' active':'')+'" onclick="selectField('+gi+')" title="'+_fieldPanelAttr(_fieldT(g.prompt))+'">'+lbl2+'</button>';
   });
-  html+='<button style="font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 6px;margin-left:auto;" onclick="cancelFieldMode()" title="Cancel input" aria-label="Cancel input">✕</button>';
+  html+='<button style="font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--text3);cursor:pointer;padding:2px 6px;margin-left:auto;" onclick="cancelFieldMode()" title="'+_fieldT('Cancel input')+'" aria-label="'+_fieldT('Cancel input')+'">✕</button>';
   html+='</div>';
   // Row 2: nav + mode + value + Done
   html+='<div class="ctx-row2">';
@@ -425,7 +430,7 @@ function renderFbar(){
       html+='<span class="fbar-val" id="fbarVal" onclick="focusMobileInput()" style="'+(f.val===null?'color:var(--text3)':'')+'">'+(f.val===null?'\u2014':toolEsc(f.val))+'</span>';
     } else {
       html+='<input class="fbar-val" id="fbarVal" type="text" value="'+_fieldPanelAttr(f.val)+'" placeholder="\u2014"'
-        +' aria-label="'+_fieldPanelAttr(f.prompt||f.p||'Value')+'" autocomplete="off" spellcheck="false"'
+        +' aria-label="'+_fieldPanelAttr(_fieldT(f.prompt||f.p||'Value'))+'" autocomplete="off" spellcheck="false"'
         +' oninput="fieldPanelInput(this)" onkeydown="fieldPanelKeydown(event)">';
     }
     if(f.type==='feed'){
@@ -436,39 +441,39 @@ function renderFbar(){
       var qSel = /Q/i.test(String(f.val||''));
       var curSel = f.val===null?'SKIP':(f.val==='MAX'?'MAX':(f.val==='AUTO'?'AUTO':(qSel?'Q':'')));
       if(isMobile()){
-        html+='<select class="fbar-feedmode" onchange="applyFeedMode(this.value)" title="Feed options">';
+        html+='<select class="fbar-feedmode" onchange="applyFeedMode(this.value)" title="'+_fieldT('Feed options')+'">';
         html+='<option value=""'+(curSel===''?' selected':'')+'>⋯</option>';
         html+='<option value="MAX"'+(curSel==='MAX'?' selected':'')+'>FMAX</option>';
         html+='<option value="AUTO"'+(curSel==='AUTO'?' selected':'')+'>FAUTO</option>';
-        html+='<option value="Q"'+(curSel==='Q'?' selected':'')+'>'+(qSel?'Remove Q':'Insert Q')+'</option>';
-        if(f.opt) html+='<option value="SKIP"'+(curSel==='SKIP'?' selected':'')+'>Skip (—)</option>';
+        html+='<option value="Q"'+(curSel==='Q'?' selected':'')+'>'+_fieldT(qSel?'Remove Q':'Insert Q')+'</option>';
+        if(f.opt) html+='<option value="SKIP"'+(curSel==='SKIP'?' selected':'')+'>'+_fieldT('Skip (—)')+'</option>';
         html+='</select>';
       } else {
         var feedLabel=curSel==='MAX'?'FMAX':(curSel==='AUTO'?'FAUTO':(curSel==='Q'?'Q':(curSel==='SKIP'?'—':'⋯')));
         html+='<div class="fbar-feedmenu-wrap">';
-        html+='<button type="button" class="fbar-feedmode fbar-feedmode-btn" id="feedModeButton" onclick="toggleFeedMenu(event)" aria-haspopup="menu" aria-expanded="false" title="Feed options">'+feedLabel+' ▾</button>';
+        html+='<button type="button" class="fbar-feedmode fbar-feedmode-btn" id="feedModeButton" onclick="toggleFeedMenu(event)" aria-haspopup="menu" aria-expanded="false" title="'+_fieldT('Feed options')+'">'+feedLabel+' ▾</button>';
         html+='<div class="fbar-feedmenu" id="feedModeMenu" role="menu">';
         html+='<button type="button" role="menuitem" onclick="chooseFeedMode(\'MAX\')">FMAX</button>';
         html+='<button type="button" role="menuitem" onclick="chooseFeedMode(\'AUTO\')">FAUTO</button>';
-        html+='<button type="button" role="menuitem" onclick="chooseFeedMode(\'Q\')">'+(qSel?'Remove Q':'Insert Q')+'</button>';
-        if(f.opt) html+='<button type="button" role="menuitem" onclick="chooseFeedMode(\'SKIP\')">Skip (—)</button>';
+        html+='<button type="button" role="menuitem" onclick="chooseFeedMode(\'Q\')">'+_fieldT(qSel?'Remove Q':'Insert Q')+'</button>';
+        if(f.opt) html+='<button type="button" role="menuitem" onclick="chooseFeedMode(\'SKIP\')">'+_fieldT('Skip (—)')+'</button>';
         html+='</div></div>';
       }
     } else {
       // Q parameter reference button (coord/num fields)
       if(f.type==='coord'||f.type==='num'){
         var qSel2 = /Q/i.test(String(f.val||''));
-        html+='<button class="fbar-fmax'+(qSel2?' sel':'')+'" onclick="toggleQField()" title="Insert Q parameter reference">Q</button>';
+        html+='<button class="fbar-fmax'+(qSel2?' sel':'')+'" onclick="toggleQField()" title="'+_fieldT('Insert Q parameter reference')+'">Q</button>';
       }
       // Skip button for optional fields (coord/num/mval/etc.)
       if(f.opt){
         var skipBtnCls='fbar-drbtn'+(f.val===null?' sel':'');
-        html+='<button class="'+skipBtnCls+'" onclick="setFieldVal(null)" title="Skip this field">—</button>';
+        html+='<button class="'+skipBtnCls+'" onclick="setFieldVal(null)" title="'+_fieldT('Skip this field')+'">—</button>';
       }
     }
   }
   html+='<button class="fbar-nav" onclick="fieldNext()">&#9654;</button>';
-  html+='<button class="fbar-done" onclick="exitFieldMode()">Done</button>';
+  html+='<button class="fbar-done" onclick="exitFieldMode()">'+_fieldT('Done')+'</button>';
   html+='</div>'; // ctx-row2
   bar.innerHTML=html;
   if(typeof window._growCode==='function') requestAnimationFrame(window._growCode);
@@ -609,14 +614,43 @@ function _captureFieldCancelState(start,end){
   };
 }
 
+// True when the last CC block before the offset puts C into the plane X/Z or Y/Z
+// (readPole() in parser-engine.js). One axis alone keeps the plane.
+function uprightPoleBefore(offset){
+  var rows=codeEl.value.slice(0,Math.max(0,offset)).split('\n');
+  for(var i=rows.length-1;i>=0;i--){
+    var row=rows[i].replace(/;.*$/,'').toUpperCase();
+    if(!/^\s*(?:\d+\s+)?CC(?=\s|$)/.test(row)) continue;
+    var x=/\sI?X[+-]?[\dQ]/.test(row), y=/\sI?Y[+-]?[\dQ]/.test(row), z=/\sI?Z[+-]?[\dQ]/.test(row);
+    if(z&&(x||y)) return true;
+    if((x&&y)||(!x&&!y&&!z)) return false;
+  }
+  return false;
+}
+
+// Fields of a guided block. C offers its end point Z only in an upright plane and
+// LIN_Z only in X/Y, but never leaves out a word that the block already has.
+function builderFields(builderKey,lineText,offset){
+  var fields=BUILDERS[builderKey].fields;
+  if(builderKey!=='C') return fields;
+  var text=String(lineText||'').toUpperCase(), upright=uprightPoleBefore(offset);
+  return fields.filter(function(sf){
+    if(sf.p==='Z') return upright||/\sI?Z[+-]?[\dQ]/.test(text);
+    if(sf.p==='LIN_Z') return !upright||/\sLIN_Z/.test(text);
+    return true;
+  });
+}
+
 function enterFieldMode(label){
   closeQPopup();
   var schema=BUILDERS[label]; if(!schema) return;
   // Snapshot for undo — one snapshot per field-editing session
-  var fields=[];
-  schema.fields.forEach(function(sf){ if(sf.type==='mfunc'||sf.type==='_skip') return; fields.push({p:sf.p, type:sf.type, prompt:sf.prompt, opt:sf.opt, val:defVal(sf.type, sf.opt)}); });
   var pos=lastSel&&lastSel.start!=null?lastSel.start:codeEl.selectionStart;
   var en=lastSel&&lastSel.end!=null?lastSel.end:pos;
+  // The new block goes behind the row of the caret, so that row counts too.
+  var rowEnd=codeEl.value.indexOf('\n',en);
+  var fields=[];
+  builderFields(label,'',rowEnd<0?codeEl.value.length:rowEnd).forEach(function(sf){ if(sf.type==='mfunc'||sf.type==='_skip') return; fields.push({p:sf.p, type:sf.type, prompt:sf.prompt, opt:sf.opt, val:defVal(sf.type, sf.opt)}); });
   var cancelState=_captureFieldCancelState(pos,en);
   FM={active:true, cmd:(schema.cmd||label), builderKey:label, fields:fields, idx:0,
       lineStart:0, lineLen:0, ranges:[], cancelState:cancelState};
@@ -665,21 +699,43 @@ function getCaretLine(){
   // rebuilding any other block would lose a part of it.
   if(/"/.test(lineNoComment)||(bk==='TOOL CALL'&&!/^\s*(?:\d+\s+)?TOOL\s+CALL\s+\d+(?=\s|$)/i.test(lineNoComment))||
     (lineNoComment.match(/\bM\d+\b/gi)||[]).length>2) return null;
+  if(typeof guidedKeepsBlock==='function'&&!guidedKeepsBlock(bk,rawCmd,lineNoComment,ls)) return null;
   return {lineStart:ls, lineLen:lineNoComment.length, lineText:lineNoComment, cmd:rawCmd, builderKey:bk};
 }
 
-function parseExistingLine(lineText, bk){
-  var schema=BUILDERS[bk];
+// Opening the guided fields rewrites the block at once. False when a word of it
+// would get lost (rotary axes, an unknown word): such a block is edited as text.
+function guidedKeepsBlock(builderKey,cmd,lineText,offset){
+  function words(text){
+    return text.toUpperCase().replace(/\bREP\s+/,'REP').replace(/\bF\+?9999\b/,'FMAX').trim().split(/\s+/).map(function(w){
+      return w.replace(/,/g,'.').replace(/\+/,'').replace(/(\d+\.\d*|\.\d+|\d+)$/,function(n){ return String(parseFloat(n)); });
+    });
+  }
+  var before=words(lineText.replace(/\bDR\+(?=\s|$)/i,'')), schema=BUILDERS[builderKey], editing=FM, after;
+  if(!schema.fields) return true;
+  try{
+    FM={active:false,cmd:schema.cmd||cmd,builderKey:builderKey,fields:parseExistingLine(lineText,builderKey,builderFields(builderKey,lineText,offset))};
+    after=words(lineParts().text);
+  }finally{ FM=editing; }
+  return before.every(function(w){
+    var at=after.indexOf(w);
+    if(at<0) return false;
+    after.splice(at,1);
+    return true;
+  });
+}
+
+function parseExistingLine(lineText, bk, schemaFields){
   // Special case: TOOL CALL has format "TOOL CALL <n> Z S<rpm> F<feed>"
   if(bk==='TOOL CALL'){
     var tm=lineText.match(/TOOL CALL\s+(\d+)/i);
-    var sm=lineText.match(/\bS(\d+)/i);
-    var fm=lineText.match(/\bF(\d+)/i);
-    var tdl=lineText.match(/\bDL([+-]?[\d.,]+)/i);
-    var tdr=lineText.match(/\bDR([+-]?[\d.,]+)/i);
+    var sm=lineText.match(/\bS(Q?\d+(?:[.,]\d+)?)/i);
+    var fm=lineText.match(/\bF(Q?\d+(?:[.,]\d+)?)/i);
+    var tdl=lineText.match(/\bDL([+-]?(?:Q\d+|[\d.,]+))/i);
+    var tdr=lineText.match(/\bDR([+-]?(?:Q\d+|[\d.,]+))/i);
     return [
       {p:'', type:'tool', prompt:'Tool number', opt:false, val:tm?tm[1]:'1', incr:false, lbl:'T'},
-      {p:'S', type:'num', prompt:'Spindle speed (rpm)', opt:false, val:sm?sm[1]:'3000', incr:false},
+      {p:'S', type:'num', prompt:'Spindle speed (rpm)', opt:false, val:sm?sm[1]:'', incr:false},
       {p:'F', type:'num', prompt:'Feed rate (mm/min)', opt:true, val:fm?fm[1]:null, incr:false},
       {p:'DL', type:'coord', prompt:'DL offset (mm)', opt:true, val:tdl?tdl[1]:null, incr:false},
       {p:'DR', type:'coord', prompt:'DR offset (mm)', opt:true, val:tdr?tdr[1]:null, incr:false},
@@ -689,8 +745,8 @@ function parseExistingLine(lineText, bk){
   // documented compact "REP<count>" spelling, so generic field matching is
   // not sufficient.
   if(bk==='LBL CALL'){
-    var lm=lineText.match(/CALL LBL\s+(\d+)/i);
-    var rm=lineText.match(/\bREP\s*(\d+)/i);
+    var lm=lineText.match(/CALL LBL\s+(\+?Q?\d+)/i);
+    var rm=lineText.match(/\bREP\s*(Q?\d+)/i);
     return [
       {p:'', type:'num', prompt:'Label number', opt:false, val:lm?lm[1]:'1', incr:false, lbl:null},
       {p:'REP', type:'num', prompt:'Repeat count (omit = run once)', opt:true, val:rm?rm[1]:null, incr:false, lbl:null},
@@ -719,9 +775,10 @@ function parseExistingLine(lineText, bk){
     }
   }
   var mValueIdx=0;
-  schema.fields.forEach(function(sf){
+  (schemaFields||BUILDERS[bk].fields).forEach(function(sf){
     if(sf.type==='mfunc'||sf.type==='_skip') return;
-    var val=defVal(sf.type, sf.opt), p=sf.p.toUpperCase(), incr=false;
+    // A word that the block does not have stays out: CP DR+ is a full circle.
+    var val=defVal(sf.type, sf.opt||sf.type==='coord'), p=sf.p.toUpperCase(), incr=false;
     if(sf.type==='mval'){
       var mGroup=mValueIdx<mGroups.length?mGroups[mValueIdx]:null;
       val=mGroup?mGroup.val:val;
@@ -747,7 +804,7 @@ function parseExistingLine(lineText, bk){
   return fields;
 }
 
-function findClickedFieldIdx(lineText, bk, posInLine){
+function findClickedFieldIdx(lineText, bk, posInLine, fieldDefs){
   // CALL LBL: "CALL LBL <n> [REP <count>]" — anything at/after REP belongs to
   // the REP field; otherwise it's the label number. (The generic digit-token
   // rule below would wrongly grab the REP count as the label number field.)
@@ -755,9 +812,8 @@ function findClickedFieldIdx(lineText, bk, posInLine){
     var repIdx=lineText.toUpperCase().indexOf('REP');
     return (repIdx>=0 && posInLine>=repIdx) ? 1 : 0;
   }
-  var schema=BUILDERS[bk];
   var schemaFields=[];
-  schema.fields.forEach(function(sf){ if(sf.type!=='mfunc') schemaFields.push(sf); });
+  (fieldDefs||BUILDERS[bk].fields).forEach(function(sf){ if(sf.type!=='mfunc') schemaFields.push(sf); });
   var tokens=[], re=/\S+/g, match, commandWords=/^(?:APPR|DEP)\s/i.test(lineText.trim())?2:1, skipped=0;
   while((match=re.exec(lineText))!==null){
     if(skipped<commandWords){ skipped++; continue; }
@@ -800,7 +856,7 @@ function enterFieldModeOnLine(info){
   closeQPopup();
   var cancelState=_captureFieldCancelState(codeEl.selectionStart,codeEl.selectionEnd);
   // Snapshot for undo — one snapshot per field-editing session
-  if(codeEl && (_undoStack.length===0 || _undoStack[_undoStack.length-1]!==codeEl.value)) _undoPush();
+  _undoPush();
   // BLK FORM lines: open BLK wizard instead of fbar (pass line index for in-place edit),
   // jumping straight to the field that was clicked (same as clicking an X/Y/Z on any other line).
   if(/^BLK FORM/i.test(info.lineText.trim())){
@@ -813,9 +869,10 @@ function enterFieldModeOnLine(info){
     return;
   }
   var schema=BUILDERS[info.builderKey];
-  var fields=parseExistingLine(info.lineText, info.builderKey);
+  var fieldDefs=builderFields(info.builderKey, info.lineText, info.lineStart);
+  var fields=parseExistingLine(info.lineText, info.builderKey, fieldDefs);
   var posInLine=codeEl.selectionStart - info.lineStart;
-  var startIdx=findClickedFieldIdx(info.lineText, info.builderKey, posInLine);
+  var startIdx=findClickedFieldIdx(info.lineText, info.builderKey, posInLine, fieldDefs);
   var fmCmd = schema.cmd||info.cmd;
   FM={active:true, cmd:fmCmd, builderKey:info.builderKey, fields:fields,
       idx:startIdx, lineStart:info.lineStart, lineLen:info.lineLen, ranges:[],
