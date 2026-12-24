@@ -18,6 +18,7 @@ var SHARE_TOOL_KEYS = ['TYPE','NAME','L','R','R2','DL','DR','DR2','CUT','RCUTS',
 
 var _sharePending = null;         // a link that waits until the lesson is closed
 var _shareOverlay = null;
+var SHARE_STORAGE_KEY = 'tncsim_share_pending';
 
 function _shareT(key, fallback, vars){
   var s = (typeof I18N !== 'undefined' && I18N && typeof I18N.t === 'function') ? I18N.t(key, fallback) : fallback;
@@ -426,17 +427,17 @@ function _shareShowOpenDialog(shared){
     _shareEl('p', 'share-note', _shareT('share.undoNote', 'It replaces your current program; Undo brings yours back.'))
   ];
   if(plan.added.length || plan.differing.length) body.push(_shareToolNode(plan, choices));
-  function keep(){ _shareCloseDialog(); shareClearFragment(); }
+  function keep(){ _shareCloseDialog(); _shareForget(); }
   function open(exportFirst){
     try{
       if(exportFirst && typeof exportProgram === 'function') exportProgram();
       _shareApply(shared, choices);
     }catch(err){
-      _shareCloseDialog(); shareClearFragment();
+      _shareCloseDialog(); _shareForget();
       if(typeof _toast === 'function') _toast(shareErrorText(err), true);
       return;
     }
-    _shareCloseDialog(); shareClearFragment();
+    _shareCloseDialog(); _shareForget();
     if(typeof _toast === 'function') _toast(_shareT('share.opened', 'Shared program opened.'));
   }
   _shareDialog(_shareT('share.openTitle', 'Open shared program?'), body, [
@@ -465,15 +466,33 @@ function _shareOffer(shared){
   _shareShowOpenDialog(shared);
 }
 
-// Reads #p=... of the current address. Returns a promise for tests.
-function openShareFragment(){
+// The link data stays in this tab until the user has decided, so an offer
+// survives a reload although the address no longer holds the program.
+function _shareRemember(data){
+  try{ window.sessionStorage.setItem(SHARE_STORAGE_KEY, data); }catch(e){}
+}
+function _shareRemembered(){
+  try{ return window.sessionStorage.getItem(SHARE_STORAGE_KEY); }catch(e){ return null; }
+}
+function _shareForget(){
+  try{ window.sessionStorage.removeItem(SHARE_STORAGE_KEY); }catch(e){}
+}
+
+// Reads #p=... of the current address, or the link that waited before a reload.
+// The program leaves the address at once: page analytics, history and copied
+// addresses must never contain it. Returns a promise for tests.
+function openShareFragment(useRemembered){
   var data = shareFragmentData(window.location.hash);
-  if(data === null) return Promise.resolve(false);
+  if(data !== null){
+    shareClearFragment();
+    if(data.length <= SHARE_MAX_ENCODED) _shareRemember(data);
+  } else if(useRemembered === true) data = _shareRemembered();
+  if(data === null || data === undefined) return Promise.resolve(false);
   return decodeShareData(data).then(function(shared){
     _shareOffer(shared);
     return true;
   }, function(err){
-    shareClearFragment();
+    _shareForget();
     if(typeof _toast === 'function') _toast(shareErrorText(err), true);
     return false;
   });
@@ -496,5 +515,5 @@ function initShareLink(){
     window.closeLearn = closeLearn;
   }
   window.addEventListener('hashchange', function(){ openShareFragment(); });
-  return openShareFragment();
+  return openShareFragment(true);
 }

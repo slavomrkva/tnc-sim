@@ -206,7 +206,8 @@ for(const [num, changes, pattern] of [
   [251, {Q385: 0}, /Q385 must be greater than 0/], [252, {Q366: 2}, /Q366 must be 0 or 1/], [252, {Q370: 0}, /Q370 must be within 0.1/],
   [252, {Q223: undefined}, /missing required parameter Q223/], [253, {Q374: -400}, /Q374/], [253, {Q338: -1}, /Q338/]])
   rejects(start() + def(num, changes) + call(), `CYCL DEF ${num} ;TEST`, pattern, `${num} ${JSON.stringify(changes)}`);
-for(const [num, changes, pattern] of [[253, {Q370: 1}, /Q370 is not supported/], [251, {Q218: 'FAUTO'}, /AUTO is not supported/], [251, {Q201: 5}, /Q201/]])
+assert.ok(messages(run(start() + def(253, {Q370: 1}) + call()).checks, 'warn').some(m => /Q370 is no parameter of this cycle/.test(m)), 'A2-2: 253 Q370 is an assignment');
+for(const [num, changes, pattern] of [[251, {Q218: 'FAUTO'}, /AUTO is not supported/], [251, {Q201: 5}, /Q201/]])
   assert.ok(messages(run(start() + def(num, changes) + call()).checks, 'err').some(m => pattern.test(m)), `${num} ${JSON.stringify(changes)}`);
 
 // ----------------------------------------------------------------- Cycle 220 (p. 264)

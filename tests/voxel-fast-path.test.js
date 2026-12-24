@@ -4,8 +4,9 @@
 // by running this file against the v1.012 sources (VOXEL_ROOT=<checkout> PRINT=1).
 // Stock removed by the shank got its own code 254 (red) later; it was 255 (stock
 // color) in v1.012, so it is folded back here to keep comparing against GOLDEN.
-// Live mesh colors are compared in cut-surface-color.test.js instead: v1.012 left
-// cut surfaces in the stock color by a rounding accident (C69).
+// Live mesh and Refine colors are compared in cut-surface-color.test.js instead: v1.012
+// left cut surfaces in the stock color by a rounding accident (C69), and Refine hid
+// collisions and painted uncut walls (N-22).
 const assert=require('assert'),fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto');
 const root=process.env.VOXEL_ROOT||path.resolve(__dirname,'..');
 const read=f=>fs.readFileSync(path.join(root,f),'utf8');
@@ -24,7 +25,7 @@ const tools={
 const shapes=[null,{type:'flat',lcuts:6},{type:'ball',r2:4,r2orig:4,lcuts:4},{type:'ball',r2:4.8,r2orig:4.8,lcuts:8},
  {type:'torus',r2:1.5,lcuts:6},{type:'cone',angle:118,mode:'drill',lcuts:8},{type:'cone',angle:90,mode:'countersink',lcuts:4}];
 
-// ── Refine worker: vertices, normals and tool colors ──
+// ── Refine worker: vertices and normals ──
 const workerCode=JSON.parse(app.match(/var REFINE_WORKER_CODE = (".*");/)[1]);
 function refine(data){
  let done;const self={postMessage:m=>{if(m.type==='done')done=m;}};
@@ -39,11 +40,10 @@ for(let it=0;it<18;it++){
   subArr.push({from:a,to:b,rapid:rnd()<.1,spindleOn:rnd()<.95,toolNum:it<9?it+1:1+Math.floor(rnd()*9),
    len:Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z),dlPgm:rnd()<.3?rnd()-.5:0});
  }
- const vxCut=new Uint8Array(11*9*7);vxCut.forEach((_,i)=>{if(rnd()<.1)vxCut[i]=1+Math.floor(rnd()*9);});
- const out=refine({type:'refine',min,max,nx,ny,nz,dx:30/60,dy:26/52,dz:18/36,subArr,vxCut:vxCut.buffer,vxNx:11,vxNy:9,vxNz:7,
-  vxOx:0,vxOy:0,vxOz:-18,vxDx:3,vxDy:3.25,vxDz:3,blkCyl:it%4===3?{cx:15,cy:13,r:13}:null,tools});
+ for(let i=0;i<11*9*7;i++) if(rnd()<.1) rnd(); // the coarse colors v1.012 also got; keeps the random sequence of GOLDEN
+ const out=refine({type:'refine',min,max,nx,ny,nz,dx:30/60,dy:26/52,dz:18/36,subArr,blkCyl:it%4===3?{cx:15,cy:13,r:13}:null,tools});
  assert.ok(out.verts.byteLength>0&&out.verts.byteLength===out.norms.byteLength&&out.verts.byteLength===out.colors.byteLength*9);
- workerParts.push(out.verts,out.norms,new Int32Array(out.colors).map(v=>v===254?255:v));
+ workerParts.push(out.verts,out.norms);
 }
 
 // ── Live cutter, collision check and mesher ──
@@ -69,7 +69,7 @@ shapes.forEach(shape=>{
 assert.ok(collisions.includes(0)&&collisions.includes(1),'collision sample covers both outcomes');
 const actual={worker:sha(workerParts),cut:sha(cutParts),mesh:sha(meshParts),collisions:sha([Uint8Array.from(collisions)])};
 if(process.env.PRINT){ console.log(JSON.stringify(actual)); process.exit(0); }
-const GOLDEN={worker:'39b2df809217a0fac633eb6e',cut:'f0759ae1c150640ecd512e34',mesh:'3d04cbdfd380d85f8650f92d',collisions:'23fed81c77a990f950731b23'};
+const GOLDEN={worker:'c032dde5a33af72fbbfea150',cut:'f0759ae1c150640ecd512e34',mesh:'3d04cbdfd380d85f8650f92d',collisions:'23fed81c77a990f950731b23'};
 assert.deepStrictEqual(actual,GOLDEN);
 
 // A reset must forget the column tops, or the next run would skip full stock.

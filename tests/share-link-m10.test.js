@@ -75,6 +75,7 @@ function boot(opts = {}){
   const {doc, body, shareBtn} = makeDom();
   const events = [], toasts = [], loads = [], replaced = [], exports = [];
   const listeners = {};
+  const store = opts.store || {};
   const loc = {origin:'https://tncsim.org', pathname:'/', search:opts.search || '', hash:opts.hash || '', href:''};
   const ctx = {
     console, JSON, Promise, Uint8Array, TextEncoder, TextDecoder, btoa, atob, Object, String, Number, Array, Error, RegExp, Math,
@@ -101,6 +102,7 @@ function boot(opts = {}){
   ctx.window = ctx;
   ctx.location = loc;
   ctx.history = {state:null, replaceState: (s, t, url) => { replaced.push(url); loc.hash = ''; }};
+  ctx.sessionStorage = {getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; }};
   ctx.addEventListener = (k, fn) => { listeners[k] = fn; };
   if(opts.capacitor) ctx.Capacitor = {};
   vm.createContext(ctx);
@@ -109,7 +111,7 @@ function boot(opts = {}){
   vm.runInContext(extractFn(toolTableSrc, 'normalizeImportedTool'), ctx);
   vm.runInContext(extractFn(editorSrc, 'normalizeLoadedProgramText'), ctx);
   vm.runInContext(shareSrc, ctx, {filename: 'share-link.js'});
-  return {ctx, body, shareBtn, events, toasts, loads, replaced, exports, listeners, loc};
+  return {ctx, body, shareBtn, events, toasts, loads, replaced, exports, listeners, loc, store};
 }
 
 function dialog(env){ return env.body.children.find((c) => c.className === 'share-overlay') || null; }
@@ -244,11 +246,13 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     assert.ok(text.includes('Open the shared program _img src=x onerror=alert(1)__x.H (3 blocks)?'), 'name without control, path and markup characters: ' + text);
     assert.ok(text.includes('T13 <IMG_SRC=X>'), 'tool name shown as literal text (textContent), not markup');
     assert.ok(text.includes('Undo brings yours back'));
-    assert.deepStrictEqual(env.replaced, [], 'the fragment stays until the user decides');
+    assert.deepStrictEqual(env.replaced, ['/?lang=de'], 'S-1: the program leaves the address before the user decides');
+    assert.deepStrictEqual(Object.values(env.store), [data], 'the undecided link stays in this tab');
     assert.deepStrictEqual(env.loads, [], 'nothing is loaded before Open');
     press(env, 'Open');
     assert.deepStrictEqual(env.loads, [{text:'BEGIN PGM S MM\r\n5 L X+1\nEND PGM S MM', name:'_img src=x onerror=alert(1)__x.H'}]);
-    assert.deepStrictEqual(env.replaced, ['/?lang=de'], 'fragment removed, ?lang kept');
+    assert.deepStrictEqual(env.replaced, ['/?lang=de'], 'fragment removed once, ?lang kept');
+    assert.deepStrictEqual(env.store, {}, 'nothing is remembered after Open');
     assert.strictEqual(dialog(env), null);
     assert.deepStrictEqual(env.events, [['share_link_opened']]);
     assert.ok(!/innerHTML/.test(shareSrc), 'share-link.js never uses innerHTML');
@@ -260,6 +264,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     assert.strictEqual(keep.ctx.codeEl.value, before);
     assert.deepStrictEqual(keep.loads, []); assert.deepStrictEqual(keep.events, []);
     assert.deepStrictEqual(keep.replaced, ['/'], 'Keep mine also removes the fragment');
+    assert.deepStrictEqual(keep.store, {}, 'nothing is remembered after Keep mine');
 
     const exp = boot({hash:'#p=' + data});
     await exp.ctx.initShareLink();
@@ -342,7 +347,13 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     press(env, 'Later');
     assert.strictEqual(dialog(env), null);
     assert.deepStrictEqual(env.loads, []);
-    assert.deepStrictEqual(env.replaced, [], 'Later keeps the link');
+    assert.deepStrictEqual(env.replaced, ['/'], 'S-1: Later does not keep the program in the address');
+    // A reload while the lesson waits: the same tab offers the program again.
+    const reloaded = boot({store: Object.assign({}, env.store)});
+    assert.strictEqual(await reloaded.ctx.initShareLink(), true);
+    assert.ok(dialog(reloaded).textContent.includes('Open the shared program l.H'), 'the offer survives a reload');
+    press(reloaded, 'Keep mine');
+    assert.deepStrictEqual(reloaded.store, {});
     env.ctx.closeLearn();
     assert.ok(env.ctx.__learnClosed, 'the original closeLearn still runs');
     assert.ok(dialog(env).textContent.includes('Open the shared program l.H'), 'closing the lesson offers the program');
@@ -356,6 +367,28 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     assert.ok(dialog(env2).textContent.includes('Open the shared program l.H'));
     env2.ctx.closeLearn();
     pass('Learn: Later waits for closeLearn, Close lesson offers the program at once');
+  }
+
+  // 7b. S-1: page analytics must never see the program. The address is clean before
+  // the first await, and Umami drops the fragment on its own as well.
+  {
+    const data = await boot().ctx.encodeShareData({v:1, name:'s.H', code:'BEGIN PGM SECRET MM', tools:[]});
+    const env = boot({hash:'#p=' + data});
+    const opening = env.ctx.initShareLink();
+    assert.strictEqual(env.loc.hash, '', 'the fragment is gone synchronously');
+    await opening;
+    const blocked = boot({hash:'#p=' + data});
+    Object.defineProperty(blocked.ctx, 'sessionStorage', {get(){ throw new Error('denied'); }});
+    assert.strictEqual(await blocked.ctx.initShareLink(), true, 'a blocked sessionStorage does not matter');
+    press(blocked, 'Open');
+    assert.strictEqual(blocked.loads.length, 1);
+    const broken = boot({hash:'#p=1z$$$'});
+    await broken.ctx.initShareLink();
+    assert.deepStrictEqual(broken.store, {}, 'a damaged link is not offered again');
+    const umami = html.match(/<script[^>]*cloud\.umami\.is[^>]*>/g);
+    assert.strictEqual(umami.length, 1);
+    assert.match(umami[0], /\sdata-exclude-hash="true"/);
+    pass('S-1: address clean before anything else runs, offer survives a reload, Umami excludes the hash');
   }
 
   // 8. Android (Capacitor): no button, no link handling.

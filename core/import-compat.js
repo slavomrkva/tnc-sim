@@ -3,7 +3,7 @@
 // adaptProgram() runs before the validator and the parser and translates a
 // program row by row: the number of rows never changes, so every line number
 // stays valid. Equivalent syntax is rewritten (label and tool names, FN 5 to
-// FN 13, QL/QR). Valid TNC blocks that the simulator cannot run are emptied and
+// FN 13, QL/QR, X-94., Q208=MAX). Valid TNC blocks that the simulator cannot run are emptied and
 // reported as a warning. `ignored` marks them for the summary in the Problems
 // panel; rows that still run have it false.
 // Anything that is no known TNC 640 syntax stays as it is and remains an error.
@@ -123,6 +123,9 @@ function adaptProgram(source){
   for(var i = 0; i < rows.length; i++){
     var row = rows[i];
     if(!row.u) continue;
+    // Some CAM systems write whole numbers as "X-94." and "DL0.".
+    if(/\d\.(?=\s|~|$)/.test(row.u) && !/^(?:BEGIN|END) PGM\b/.test(row.u))
+      put(i, row.code.split('"').map(function(part, k){ return k % 2 ? part : part.replace(/(\d)\.(?=\s|~|$)/g, '$1'); }).join('"'));
 
     // Structure items are comments, "/" hides a block only while the skip function is on.
     if(/^\*/.test(row.u)){ empty(i); continue; }
@@ -173,11 +176,12 @@ function adaptProgram(source){
     // ── FN functions (KT pp. 283-330) ──
     } else if((m = u.match(/^FN\s*(\d+)\s*:\s*(.*)$/))){
       var fn = parseInt(m[1], 10), target = m[2].match(/^(?:SYSREAD )?(Q\d+)\s*(?:=|SET UNDEFINED)/);
-      if(fn === 5 || fn === 6 || fn === 7 || fn === 8 || fn === 13) put(i, m[2]);
+      // FN 0 keeps it apart from the parameters of a cycle definition above.
+      if(fn === 5 || fn === 6 || fn === 7 || fn === 8 || fn === 13) put(i, 'FN 0: ' + m[2]);
       else if(/SET UNDEFINED/.test(m[2])){ empty(i); result.unknownValues = true; }
       else if(fn > 13){
         if(fn === 18 && target){
-          put(i, target[1] + ' = +0');
+          put(i, 'FN 0: ' + target[1] + ' = +0');
           note(i, 'FN 18: the simulator has no system data \u2014 ' + target[1] + ' is 0');
         } else {
           note(i, 'FN ' + fn + ' is skipped \u2014 it has no effect in the simulator');
@@ -225,7 +229,7 @@ function adaptProgram(source){
           else note(i, name + ' is skipped \u2014 it does not change the simulated path');
           empty(i);
         } else { note(i, skippedCycleMessage(cycle)); put(i, first.replace(/\s*~$/, '')); }
-      }
+      } else if(typeof CYCLE_Q_PARAMS !== 'undefined' && CYCLE_Q_PARAMS[cycle]) adaptCycleRows(i, CYCLE_Q_PARAMS[cycle]);
 
     // ── blank ──
     } else if((m = u.match(/^BLK FORM CYLINDER Z ([RD])\+?(\d+(?:\.\d+)?) L\+?(\d+(?:\.\d+)?)(?: DIST([+-]?\d+(?:\.\d+)?))?(?: (?:RI|DI)\+?(\d+(?:\.\d+)?))?$/))){
@@ -260,6 +264,43 @@ function adaptProgram(source){
     }
   }
 
+  // The Q rows below a CYCL DEF. A definition with "~" ends with the row that has
+  // none; an older one ends with its last parameter. The Q rows behind it assign
+  // program variables and get FN 0, which the validator and the parser do not
+  // take for a parameter. Some CAM systems write MAX instead of FMAX.
+  function adaptCycleRows(line, spec){
+    var seen = {}, number = /^Q([LRS]?\d+)\s*(?:=|\s)/, k;
+    // The "~" stands behind the comment, or behind the value without one.
+    function goesOn(at){ return /~\s*$/.test(rows[at].comment || rows[at].code) || /~$/.test(rows[at].u); }
+    function clean(at){
+      var text = rows[at].code.replace(/\s*~\s*$/, '').replace(/(Q\d+\s*=\s*)MAX(?=\s|$)/gi, '$1FMAX');
+      if(text !== rows[at].code) put(at, text);
+    }
+    function see(q){ if(spec.allowed[q]) seen[q] = true; }
+    // A parameter of the cycle that this definition does not have yet.
+    function open(at){ var q = rows[at].u.match(number); return !!q && !!spec.allowed['Q' + q[1]] && !seen['Q' + q[1]]; }
+    var joined = goesOn(line), byTilde = joined, ended = false;
+    (rows[line].u.match(/Q\d+(?=\s*=)/g) || []).forEach(see);
+    clean(line);
+    for(k = line + 1; k < rows.length && number.test(rows[k].u); k++){
+      if(/^QS/.test(rows[k].u)){ joined = goesOn(k); continue; } // tool name, see below
+      if(!ended && !joined){
+        if(byTilde) ended = !open(k) || !spec.required.some(function(q){ return !seen[q]; });
+        else for(var n = k, more = false; !more; n++){
+          if(n >= rows.length || !number.test(rows[n].u)){ ended = true; break; }
+          more = open(n);
+        }
+      }
+      joined = goesOn(k);
+      var assigned = ended && rows[k].u.match(/^Q([LR]?\d+)\s*=/);
+      if(assigned && +assigned[1] >= 200 && +assigned[1] < 1200) // the numbers of the cycles: probably a slip
+        note(k, 'Q' + assigned[1] + (spec.allowed['Q' + assigned[1]] ? ' is given again' : ' is no parameter of this cycle') +
+          ' \u2014 read as an assignment behind the ' + rows[line].u.match(/^CYCL DEF \d+/)[0] + ' definition', true);
+      if(assigned) put(k, 'FN 0: ' + rows[k].code.replace(/\s*~\s*$/, '').trim());
+      else { see(rows[k].u.match(/^Q\d+/)); clean(k); }
+    }
+  }
+
   function adaptToolCall(line){
     var row = rows[line], named = row.code.match(/TOOL\s+CALL\s+"([^"]*)"/i);
     if(named){
@@ -272,6 +313,8 @@ function adaptProgram(source){
       put(line, row.code.replace(named[0], 'TOOL CALL ' + tool.T));
     }
     var u = row.u;
+    // Only the tool axis (KT p. 128): tool, speed and feed stay as they are.
+    if(/^TOOL CALL Z$/.test(u)){ empty(line); return; }
     if(/^TOOL CALL 0(?:\s|$)/.test(u)){
       note(line, 'TOOL CALL 0 is skipped \u2014 the simulator does not empty the spindle');
       empty(line);

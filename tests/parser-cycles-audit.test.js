@@ -45,8 +45,9 @@ CYCL CALL`);
   const res = H.parse(code);
   const segs = H.cycleSegments(res, code);
   const zValues = segs.reduce((all, s) => all.concat([s.from.z, s.to.z]), []);
-  assert.strictEqual(Math.min.apply(null, zValues), 15,
-    'standalone Q201 after an empty block must not overwrite the defined cycle depth');
+  // N-12: on the control the assignment changes the parameter of the active cycle.
+  assert.strictEqual(Math.min.apply(null, zValues), 0,
+    'Q201 assigned after the definition is the depth of the next call');
   assert.ok(!H.validate(code).some(p => p.sev === 'err'));
 }
 

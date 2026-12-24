@@ -13,14 +13,14 @@ const END={TYPE:'MILL',NAME:'TEST',L:60,R:5,R2:0,DL:0,DR:0,DR2:0,CUT:4,RCUTS:4,L
 const BALL={...END,R:4,R2:4,LCUTS:4},BIG={...END,R:20,LCUTS:20};
 const num=v=>(v<0?'':'+')+String(+v.toFixed(3));
 
-function play(body,tools,stock){
+function play(body,tools,stock,collides){
  const [x,y,z]=stock||[20,15,12];
  const code=['BEGIN PGM C69 MM',`BLK FORM 0.1 Z X-${x} Y-${y} Z-${z}`,`BLK FORM 0.2 X+${x} Y+${y} Z+0`,...body,'L Z+50 R0 FMAX M30','END PGM C69 MM'].join('\n');
  const c=context(code);
  c.VX_QUALITY=0;c.TOOL_CUT_COLORS=COLORS;c._stockRGB=()=>STOCK;
  c.THREE={BufferAttribute:class{constructor(a){this.array=a;}},BufferGeometry:class{constructor(){this.a={};}setAttribute(n,v){this.a[n]=v.array;}}};
  vm.runInContext(table('MC_EDGE_TABLE')+table('MC_TRI_TABLE'),c);
- c.latchSimWarning=m=>assert.fail(m);
+ c.latchSimWarning=m=>assert.ok(collides,m);
  for(const [n,t] of Object.entries(tools)) c.toolLibrary=c.toolLibrary.filter(q=>q.T!==+n).concat({...t,T:+n});
  c.prog=c.parseProgram(code);c.sub=c.prog.sub;
  assert.deepStrictEqual([...c.prog.problems||[]].filter(p=>p.sev==='err'),[]);
@@ -95,19 +95,48 @@ check(play(['TOOL CALL 1 Z S3000 F500','M3','L X+0 Y+20 R0 FMAX','L Z-4 FMAX','C
  assert.strictEqual(toolsOf(t,q=>wall(q)&&q.z>-4&&q.z<-1),'0','above LCUTS');
 }
 
-// ── Refine already worked; both must agree on what is cut ──
-{
- const worker=JSON.parse(app.match(/var REFINE_WORKER_CODE = (".*");/)[1]);
- const c=play(['TOOL CALL 1 Z S3000 F500','M3','L X-45 Y-10.5 R0 FMAX','L Z-5 FMAX','L X+45 F500'],{1:END}),live=triangles(c),v=c.VX;
- let data,done;
+// ── Refine: the same color as the live mesh on every triangle ──
+const worker=JSON.parse(app.match(/var REFINE_WORKER_CODE = (".*");/)[1]);
+function refined(c,finer){
+ const v=c.VX;let data,done;
  c._showRefineIndicator=c._hideRefineIndicator=()=>{};c.REFINE_WORKER_CODE='';c._refineWorker=null;c._refineJob=null;
- c.planRefineVoxelGrid=()=>({nx:v.nx,ny:v.ny,nz:v.nz});
+ if(!finer) c.planRefineVoxelGrid=()=>({nx:v.nx,ny:v.ny,nz:v.nz});
  c.Blob=class{};c.URL={createObjectURL:()=>'',revokeObjectURL(){}};c.Worker=class{postMessage(d){data=d;}terminate(){}};
  vm.runInContext(read('core/parser-engine.js').match(/function triggerRefine\(\)\{[\s\S]*?\n\}/)[0],c);c.triggerRefine();
  const w=vm.createContext({console,self:{postMessage(m){if(m.type==='done')done=m;}}});
  vm.runInContext(worker,w);w.self.onmessage({data:structuredClone(data)});
- const colors=new Int32Array(done.colors);
- assert.strictEqual(colors.length,live.length,'same surface');
- live.forEach((q,i)=>{if(q.near.size) assert.strictEqual(q.tool,colors[i],'live and Refine color a cut surface alike');});
+ return {data,colors:new Int32Array(done.colors),verts:new Float32Array(done.verts),norms:new Float32Array(done.norms)};
+}
+const RED=254,slot=z=>['TOOL CALL 1 Z S3000 F500','M3','L X-45 Y+0 R0 FMAX',`L Z${z} FMAX`,'L X+45 F500'];
+for(const [label,body,tools,stock,red] of [
+ ['side milling',['TOOL CALL 1 Z S3000 F500','M3','L X-45 Y-10.5 R0 FMAX','L Z-5 FMAX','L X+45 F500'],{1:END}],
+ // N-22: the collision must stay red on the whole border of LCUTS and on the holder.
+ ['shank above LCUTS',slot(-24),{1:END},[30,20,30],1],
+ ['holder collar',['TOOL CALL 1 Z S3000 F500','M3','L X+0 Y+0 R0 FMAX','L Z+2 FMAX','L Z-22 F300'],
+  {1:{...END,TYPE:'COUNTERSINK',R:.2,T_ANGLE:90,LCUTS:8,L:16}},[30,20,30],1],
+ ['holder on a slot',slot(-25),{1:{...END,L:20,DL:-2,LCUTS:18}},[30,20,30],1]]){
+ const c=play(body,tools,stock,red),live=triangles(c),r=refined(c),seen={red:0,stock:0,tool:0};
+ assert.strictEqual(r.colors.length,live.length,label+': same surface');
+ live.forEach((q,i)=>{
+  const at=`${label} X${q.x.toFixed(2)} Y${q.y.toFixed(2)} Z${q.z.toFixed(2)}`,code=r.colors[i];
+  // tool -1 = neither stock nor a tool color, i.e. the collision red
+  assert.strictEqual(code===RED?-1:code===255?0:code,q.tool,at+': live and Refine color alike');
+  if(q.near.has(RED)) assert.strictEqual(code,RED,at+': a collision wins over the tool color');
+  if(!q.near.size) assert.strictEqual(code,0,at+': an untouched wall keeps the stock color');
+  seen[code===RED?'red':code===0?'stock':'tool']++;
+ });
+ assert.ok(seen.stock>50&&seen.tool>50&&!!seen.red===!!red,label+' '+JSON.stringify(seen));
+}
+// N-22: Refine is finer than the live grid and must not inherit its coarse color border.
+{
+ const c=play(['TOOL CALL 1 Z S3000 F400','M3','L X+0 Y+0 R0 FMAX','L Z+2 FMAX','L Z-12 F300','L Z+20 FMAX'],{1:END},[30,20,30]);
+ const {data,colors,verts,norms}=refined(c,true),fine=Math.max(data.dx,data.dy);let top=0;
+ assert.ok(fine<c.VX.dx/2,'Refine uses a finer grid');
+ for(let t=0;t<colors.length;t++){
+  const o=t*9,m=j=>(verts[o+j]+verts[o+3+j]+verts[o+6+j])/3,far=Math.hypot(m(0),m(1));
+  if(Math.abs(norms[o+2])<.99||m(2)<-2*data.dz||far<5+2*fine) continue;
+  top++;assert.strictEqual(colors[t],0,'top face around the hole at R'+far.toFixed(2));
+ }
+ assert.ok(top>1000);
 }
 console.log('cut-surface-color: walls, floors and fronts keep the tool color at every engagement; none above LCUTS');

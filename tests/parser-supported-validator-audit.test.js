@@ -227,13 +227,18 @@ for(const number of [200, 201, 208, 209]){
   assert.ok(errors(missing).some(problem => /missing required parameter Q200/.test(problem.msg)),
     `CYCL DEF ${number} rejects a missing required parameter`);
 
-  const unknown = H.program(`CYCL DEF ${number}\n${cycleDefs[number].join('\n')}\nQ999=+1`);
+  const unknown = H.program(`CYCL DEF ${number}\nQ999=+1\n${cycleDefs[number].join('\n')}`);
   assert.ok(errors(unknown).some(problem => /Q999 is not supported/.test(problem.msg)),
     `CYCL DEF ${number} rejects unknown Q parameters`);
 
-  const duplicate = H.program(`CYCL DEF ${number}\n${cycleDefs[number].join('\n')}\nQ200=+3`);
+  const duplicate = H.program(`CYCL DEF ${number}\nQ200=+3\n${cycleDefs[number].join('\n')}`);
   assert.ok(errors(duplicate).some(problem => /Q200 is programmed more than once/.test(problem.msg)),
     `CYCL DEF ${number} rejects duplicate Q parameters`);
+
+  // A2-2: behind the complete definition both are assignments.
+  const behind = H.validate(H.program(`CYCL DEF ${number}\n${cycleDefs[number].join('\n')}\nQ999=+1\nQ200=+3`));
+  assert.strictEqual(behind.filter(p => p.sev === 'err').length, 0);
+  assert.ok(/Q999 is no parameter/.test(behind.map(p => p.msg).join()) && /Q200 is given again/.test(behind.map(p => p.msg).join()));
 }
 
 {

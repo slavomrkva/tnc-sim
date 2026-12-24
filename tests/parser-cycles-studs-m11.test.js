@@ -273,19 +273,26 @@ for(const [num, changes, expected] of [
   [256, {Q351: 2}, /Q351 must be -1, 0 or 1/],
   [256, {Q368: -10}, /negative allowance for side Q368 removes the whole stud/],
   [256, {Q202: 0}, /Q202 must be greater than 0/],
-  [256, {Q437: undefined}, /missing required parameter Q437/],
   [257, {Q222: 39}, /blank diameter Q222 must not be smaller than the finished diameter Q223/],
   [257, {Q376: 360}, /Q376 must be within -1...359/],
   [257, {Q376: -2}, /Q376 must be within -1...359/],
   [257, {Q368: -20}, /removes the whole stud/],
   [257, {Q215: 3}, /Q215 must be 0, 1 or 2/],
-  [257, {Q369: -1}, /Q369 must be within 0/],
-  [257, {Q376: undefined}, /missing required parameter Q376/]])
+  [257, {Q369: -1}, /Q369 must be within 0/]])
   rejects(start() + def(num, changes) + call(), `CYCL DEF ${num} ;TEST`, expected, `${num} ${JSON.stringify(changes)}`);
+{ // N-2: programs of older controls have no Q437 and Q376 (late defaults 0 and -1).
+  for(const [num, q, value] of [[256, 'Q437', 0], [257, 'Q376', -1]]){
+    const old = run(start() + def(num, {[q]: undefined}) + call()), now = ok(start() + def(num, {[q]: value}) + call(), `${num} ${q}=${value}`);
+    assert.deepStrictEqual(messages(old.checks.concat(old.resultProblems), 'err'), [], `${num} without ${q}`);
+    assert.ok(messages(old.checks, 'warn').some(m => m.includes(`${q} is missing`)), `${num}: warning for ${q}`);
+    assert.deepStrictEqual(old.of(call()).map(s => [s.to.x, s.to.y, s.to.z]), now.of(call()).map(s => [s.to.x, s.to.y, s.to.z]), `${num}: the path of ${q}=${value}`);
+  }
+}
 { // FMAX only for the plunging feed (pp. 211, 216); Q439 belongs to the pockets.
   for(const [changes, pattern] of [[{Q207: 'FMAX'}, /FMAX is not supported as a cycle Q value/], [{Q385: 'FMAX'}, /FMAX is not supported/],
-    [{Q439: 0}, /Q439 is not supported by this simulated cycle/], [{Q204: 'AUTO'}, /Q204: AUTO is not supported/]])
+    [{Q204: 'AUTO'}, /Q204: AUTO is not supported/]])
     assert.ok(messages(run(start() + def(256, changes) + call()).checks, 'err').some(m => pattern.test(m)), JSON.stringify(changes));
+  assert.ok(messages(run(start() + def(256, {Q439: 0}) + call()).checks, 'warn').some(m => /Q439 is no parameter of this cycle/.test(m)), 'A2-2: 256 Q439');
   ok(start() + def(257, {Q206: 'FMAX', Q207: 'AUTO'}) + call(), '257 FMAX plunge, AUTO milling');
 }
 { // The allowance for floor must be smaller than the depth (tool-independent, at the call).

@@ -177,7 +177,6 @@ function rejects(body, block, pattern, msg){
     [203, {Q213: 1.5}, /Q213 must be a whole number within 0\.\.\.99999/], [203, {Q395: 2}, /Q395 must be 0 or 1/],
     [203, {Q206: 0}, /Q206 must be greater than 0/], [203, {Q210: 3601}, /Q210 must be within 0\.\.\.3600/],
     [203, {Q256: -1}, /Q256 must be within 0/], [203, {Q212: undefined}, /missing required parameter Q212/],
-    [203, {Q379: 1}, /Q379 is not supported by this simulated cycle/],
     [205, {Q379: 20}, /Q379 must lie above the depth Q201/], [205, {Q259: -0.1}, /Q259 must be within 0/],
     [205, {Q253: -5}, /Q253 must be within 0/], [205, {Q258: undefined}, /missing required parameter Q258/],
     [240, {Q343: 2}, /Q343 must be 0 or 1/], [240, {Q342: -1}, /Q342 must be within 0/],
@@ -194,6 +193,8 @@ function rejects(body, block, pattern, msg){
       assert.ok(r.sub.every(s => s.rapid || s.to.z >= 20), `${num} ${JSON.stringify(changes)}: nothing is cut`);
     if(!/Q20[16] |FMAX|AUTO|Q344 centering|not supported by this/.test(pattern.source)) rejects(start(5) + def(num, changes) + CALL, block, pattern, `${num} ${JSON.stringify(changes)}`);
   }
+  // A2-2: behind the last parameter another Q is an assignment; a cycle number gets a warning.
+  assert.ok(messages(run(start(5) + def(203, {Q379: 1}) + CALL).checks, 'warn').some(m => /Q379 is no parameter of this cycle/.test(m)), '203 Q379');
   { // A rejected FMAX is reported once, not again as a feed of 0.
     const r = run(start(5) + def(240, {Q206: 'FMAX'}) + CALL);
     assert.ok(!messages(r.resultProblems, 'err').some(m => /Q206 must be greater than 0/.test(m)), 'no second message');

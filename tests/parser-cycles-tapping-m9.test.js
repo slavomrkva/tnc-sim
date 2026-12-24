@@ -133,11 +133,11 @@ const after = r => r.of(END)[0];
   const errs = [
     [206, {Q206: 0}, /CYCL 206: Q206 must be greater than 0/], [206, {Q211: 3601}, /CYCL 206: Q211 must be within 0\.\.\.3600/],
     [206, {Q211: undefined}, /CYCL 206: missing required parameter Q211/], [206, {Q200: -1}, /Q200 safety clearance must be >= 0/],
-    [206, {Q201: 5}, /Q201 depth must be negative/], [206, {Q239: 1.25}, /CYCL 206: Q239 is not supported by this simulated cycle/],
+    [206, {Q201: 5}, /Q201 depth must be negative/],
     [206, {Q206: 'FMAX'}, /FMAX is not supported as a cycle Q value/],
     [207, {Q239: 0}, /CYCL 207: Q239 thread pitch must not be 0/], [207, {Q239: 100}, /CYCL 207: Q239 must be within -99\.9999\.\.\.99\.9999/],
-    [207, {Q239: undefined}, /CYCL 207: missing required parameter Q239/], [207, {Q211: 0}, /CYCL 207: Q211 is not supported by this simulated cycle/],
-    [207, {Q257: 4}, /CYCL 207: Q257 is not supported by this simulated cycle/], [207, {Q201: 5}, /Q201 depth must be negative/],
+    [207, {Q239: undefined}, /CYCL 207: missing required parameter Q239/],
+    [207, {Q201: 5}, /Q201 depth must be negative/],
     [207, {Q239: 'FAUTO'}, /Q239: AUTO is not supported/], [207, {Q239: 'FMAX'}, /FMAX is not supported as a cycle Q value/]];
   for(const [num, changes, pattern] of errs){
     const r = run(start() + def(num, changes) + CALL), block = `CYCL DEF ${num} ;TEST`;
@@ -147,11 +147,13 @@ const after = r => r.of(END)[0];
     assert.ok(hits.length, `${num} ${JSON.stringify(changes)}: ${JSON.stringify(all)}`);
     // Range and parameter errors stand once, at the CYCL DEF block (the depth sign
     // and Q200 are reported at the definition and at the call, as before M9).
-    if(/CYCL 20[67]: Q2|missing|not supported by this/.test(pattern.source))
+    if(/CYCL 20[67]: Q2|missing/.test(pattern.source))
       assert.deepStrictEqual(hits.map(text => parseInt(text, 10)), [line], `${num} ${JSON.stringify(changes)}: once at the CYCL DEF block`);
-    if(!/not supported by this/.test(pattern.source))
-      assert.ok(r.sub.every(s => s.rapid || s.to.z >= 20), `${num} ${JSON.stringify(changes)}: nothing is cut`);
+    assert.ok(r.sub.every(s => s.rapid || s.to.z >= 20), `${num} ${JSON.stringify(changes)}: nothing is cut`);
   }
+  // A2-2: another Q behind the last parameter is an assignment, with a warning.
+  for(const [num, q] of [[206, 'Q239'], [207, 'Q211'], [207, 'Q257']])
+    assert.ok(messages(run(start() + def(num, {[q]: 1}) + CALL).checks, 'warn').some(m => m.startsWith(q + ' is no parameter of this cycle')), `${num} ${q}`);
   // Q206 of 206 accepts FAUTO (and the official spelling AUTO).
   ok(start('M3', 7, 160) + def(206, {Q206: 'AUTO'}) + CALL, '206 AUTO');
 }

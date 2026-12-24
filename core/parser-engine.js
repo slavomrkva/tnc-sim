@@ -117,18 +117,34 @@ function expandLblLines(lines, issues){
     expandedLines.endlessLoop={line:lastJump,msg:msg};
   }
 
+  // The parameters of a cycle are Q parameters too: the program can read them
+  // after the definition.
+  var cycleValues={};
+  function cycleQValue(q){
+    var result=q?inspectQExpr(q.expr,qVars):{ok:false};
+    if(result.ok) cycleValues[q.number]=result.value;
+  }
+  function closeCycleQ(){
+    inCycle=false;
+    for(var n in cycleValues) qVars[n]=cycleValues[n];
+    cycleValues={};
+  }
+
   // The same assignment rules as in parseProgramBounded.
   function trackQ(row){
     if(row.q===undefined){
       var text=row.u.replace(/^FN\s*[0-4]\s*:/,'').trim(), assign=text.match(/^Q(\d+)\s*=\s*(.+)/);
       row.q=assign?{number:parseInt(assign[1],10),expr:assign[2].trim()}:null;
       row.cycleDef=CYCLE_WITH_Q_ROWS.test(text);
-      row.qLine=/^Q\d+\s*(?:=|\s+(?:AUTO|FAUTO|FMAX))/.test(text);
+      row.inline=row.cycleDef?(text.match(/Q\d+\s*=\s*\S+/g)||[]).map(function(t){
+        return {number:parseInt(t.slice(1),10),expr:t.replace(/^.*?=\s*/,'')}; }):[];
+      row.qLine=text===row.u&&CYCLE_Q_ROW.test(text); // FN ends a cycle definition
       row.ends=/^(?:M\d|(?:L|C|CR|CT|LP|CP|DEP|CYCL CALL)\b)/.test(text)&&/\bM(?:2|30)\b/.test(text);
     }
-    var wasInCycle=inCycle;
-    inCycle=row.cycleDef||(inCycle&&row.qLine);
-    if(row.q&&!wasInCycle){
+    if(!row.qLine) closeCycleQ();
+    if(row.cycleDef){ inCycle=true; row.inline.forEach(cycleQValue); }
+    else if(inCycle) cycleQValue(row.q&&row.q.number!==339?row.q:null); // the preset number of Cycle 247 stays a program variable
+    else if(row.q){
       var result=inspectQExpr(row.q.expr,qVars);
       qVars[row.q.number]=result.ok?result.value:NaN;
     }
@@ -157,7 +173,7 @@ function expandLblLines(lines, issues){
       continue;
     }
     var at=pc++, current=rows[at], outLine=stack.length?stack[0].callLine:at;
-    if(current.kind!=='text'){ inCycle=false; cycleBreak=true; }
+    if(current.kind!=='text'){ closeCycleQ(); cycleBreak=true; }
     if(current.kind==='call'){
       if(current.reps<1||current.reps>65534){
         report(outLine,'REP must be within 1..65534 \u2014 label call ignored'); continue;
@@ -304,6 +320,113 @@ function cartesianArcEnd(text,from){
   var lin=text.match(/(?:^|\s)LIN_Z([+-]?\d+\.?\d*)/);
   return {x:x.value,y:y.value,z:lin?parseFloat(lin[1]):from.z,programmed:x.set||y.set,
     incremental:x.incremental||y.incremental};
+}
+
+// The end point of C may lie 0.016 mm beside the circle through the start point:
+// the largest value of the machine parameter circleDeviation (Klartext p. 166).
+var CIRCLE_DEVIATION=0.016;
+function onCircle(startRadius,endRadius){
+  return startRadius>=1e-9&&Math.abs(startRadius-endRadius)<=CIRCLE_DEVIATION+1e-6;
+}
+
+// The circle of a C block. The arc always ends at the programmed end point: a
+// larger deviation moves the center along the chord, so that the arc runs through
+// both points. A nearly closed circle would leave its center that way; it keeps
+// the center and its radius changes evenly (pushContourArc).
+function centerArc(from,to,cx,cy,dir){
+  var r=Math.hypot(from.x-cx,from.y-cy), a0=Math.atan2(from.y-cy,from.x-cx);
+  var sweep=directedArcSweep(a0,Math.atan2(to.y-cy,to.x-cx),dir), out={cx:cx,cy:cy,r:r,a0:a0,sweep:sweep,open:false};
+  if(Math.abs(r-Math.hypot(to.x-cx,to.y-cy))<=1e-4) return out;
+  var dx=to.x-from.x, dy=to.y-from.y, chord=Math.hypot(dx,dy);
+  if(chord<1e-9||(chord<r/2&&Math.abs(sweep)>Math.PI)){ out.open=true; return out; }
+  var mx=(from.x+to.x)/2, my=(from.y+to.y)/2, h=(dx*(cy-my)-dy*(cx-mx))/chord;
+  out.cx=mx-dy/chord*h; out.cy=my+dx/chord*h; out.r=Math.hypot(chord/2,h);
+  out.a0=Math.atan2(from.y-out.cy,from.x-out.cx);
+  out.sweep=directedArcSweep(out.a0,Math.atan2(to.y-out.cy,to.x-out.cx),dir);
+  return out;
+}
+
+// ---------- Pole CC and arcs in the planes Z/X and Y/Z ----------
+// Klartext pp. 88 and 166: the two axes of the CC block choose the plane. The
+// first axis of the plane is the reference axis of the polar angle, and DR+ turns
+// from it to the second axis.
+var POLE_PLANES={'X/Y':['x','y'],'Z/X':['z','x'],'Y/Z':['y','z']};
+
+// The pole {x,y,z,plane} after a CC block. at: last programmed position, a
+// coordinate may be null when it is not known. One axis alone keeps the plane and
+// the other coordinate. error: the pole stays as it was.
+function readPole(text,at,old){
+  var given={}, any=false;
+  ['x','y','z'].forEach(function(a){
+    var m=text.match(new RegExp('(?:^|\\s)(I?)'+a.toUpperCase()+'([+-]?\\d+\\.?\\d*)'));
+    if(m){ any=true; given[a]={inc:!!m[1],value:parseFloat(m[2])}; }
+  });
+  if(!any) return at.x===null||at.y===null?{error:'CC without coordinates requires a preceding tool position'}:
+    {pole:{x:at.x,y:at.y,z:null,plane:'X/Y'}};
+  if(given.x&&given.y&&given.z) return {error:'CC takes the two coordinates of one plane: X and Y, X and Z, or Y and Z'};
+  var plane=given.z?(given.x?'Z/X':given.y?'Y/Z':old.plane):given.x&&given.y?'X/Y':old.plane;
+  var axes=POLE_PLANES[plane], pole={x:null,y:null,z:null,plane:plane};
+  for(var a in given) if(axes.indexOf(a)<0)
+    return {error:'CC needs both coordinates to change the plane \u2014 program X and Y, X and Z, or Y and Z'};
+  for(var i=0;i<2;i++){
+    var axis=axes[i], g=given[axis];
+    if(g&&g.inc&&at[axis]===null) return {error:'Incremental CC requires a preceding tool position'};
+    pole[axis]=g?(g.inc?at[axis]+g.value:g.value):(old.plane===plane&&old[axis]!==null?old[axis]:at[axis]);
+  }
+  return {pole:pole};
+}
+
+function poleKnown(pole){
+  var axes=POLE_PLANES[pole.plane];
+  return pole[axes[0]]!==null&&pole[axes[1]]!==null;
+}
+
+// A C, CP or LP block whose pole lies in the plane Z/X or Y/Z. Returns
+// {errors, to, arc}: to is the end point (null in a faulty block or when the start
+// is not known), arc {pole,r0,r1,a0,sweep} is missing for LP.
+function readUprightMove(kind,text,pole,from){
+  var axes=POLE_PLANES[pole.plane], u=axes[0], v=axes[1], out={errors:[],to:null,arc:null}, names=['x','y','z'], m;
+  function value(name){ var hit=text.match(new RegExp('(?:^|\\s)'+name+'([+-]?\\d+\\.?\\d*)')); return hit?parseFloat(hit[1]):null; }
+  function fail(msg){ out.errors.push(msg); return out; }
+  if(/(?:^|\s)R[LR](?=\s|$)/.test(text)) return fail('Radius comp. is not simulated in the plane '+pole.plane+' \u2014 program '+kind+' with R0');
+  if(/(?:^|\s)LIN_/.test(text)||(kind==='CP'&&/(?:^|\s)I?[XYZ][+-]?\d/.test(text)))
+    return fail('A linear move together with an arc (helix) is simulated only in the plane X/Y');
+  if(!poleKnown(pole)) return out;
+  var known=from[u]!==null&&from[v]!==null, du=known?from[u]-pole[u]:0, dv=known?from[v]-pole[v]:0;
+  var r0=Math.hypot(du,dv), a0=Math.atan2(dv,du), dir=/(?:^|\s)DR-/.test(text)?-1:1;
+  var to={x:from.x,y:from.y,z:from.z};
+  if(kind==='C'){
+    var ended=false;
+    for(var i=0;i<3;i++){
+      var name=names[i], inc=value('I'+name.toUpperCase()), abs=value(name.toUpperCase());
+      if(inc===null&&abs===null) continue;
+      if(axes.indexOf(name)<0) return fail('The end point of C must lie in the plane '+pole.plane+' of CC');
+      ended=true;
+      to[name]=inc===null?abs:from[name]===null?null:from[name]+inc;
+    }
+    if(!ended) return fail('C block has no end point');
+    if(!known||to[u]===null||to[v]===null) return out;
+    var r1=Math.hypot(to[u]-pole[u],to[v]-pole[v]);
+    if(!onCircle(r0,r1)) return fail('C end point is not on the circle defined by the start point and CC');
+    out.arc={pole:pole,r0:r0,r1:r1,a0:a0,sweep:directedArcSweep(a0,Math.atan2(to[v]-pole[v],to[u]-pole[u]),dir)};
+    out.to=to;
+    return out;
+  }
+  var pr=value('PR'), pa=value('PA'), ipa=value('IPA');
+  if(pa!==null&&ipa!==null) return fail(kind+' may contain PA or IPA, not both');
+  if(kind==='LP'&&pr===null&&pa===null&&ipa===null) return fail('LP block has no polar end point');
+  if(pr!==null&&pr<0) return fail('Polar radius PR must not be negative');
+  if(kind==='CP'&&ipa!==null&&!(ipa*dir>1e-12)) return fail('For incremental CP, IPA must be non-zero and have the same sign as DR');
+  if(!known&&(kind==='CP'||pr===null||pa===null)) return out;
+  if(kind==='CP'&&r0<1e-9) return fail('The start point of CP lies in the pole CC');
+  var r=pr===null?r0:pr, end=pa===null?a0+(ipa||0)*Math.PI/180:pa*Math.PI/180;
+  if(kind==='CP'){
+    var sweep=ipa!==null?ipa*Math.PI/180:pa!==null?directedArcSweep(a0,end,dir):dir*2*Math.PI;
+    out.arc={pole:pole,r0:r0,r1:r0,a0:a0,sweep:sweep};
+  }
+  to[u]=pole[u]+r*Math.cos(end); to[v]=pole[v]+r*Math.sin(end);
+  out.to=to;
+  return out;
 }
 
 // ---------- Coordinate transformations: Cycles 7, 8, 10 and 247 ----------
@@ -472,12 +595,12 @@ var CYCLE_Q_PARAMS={
   201:cycleQSpec('Q200 Q201 Q206 Q211 Q208 Q203 Q204'),
   203:cycleQSpec('Q200 Q201 Q206 Q202 Q210 Q203 Q204 Q212 Q213 Q205 Q211 Q208 Q256','Q395'),
   205:cycleQSpec('Q200 Q201 Q206 Q202 Q203 Q204 Q212 Q205 Q258 Q259 Q257 Q256 Q211 Q379 Q253 Q208','Q395 Q373'),
-  240:cycleQSpec('Q200 Q343 Q201 Q344 Q206 Q211 Q203 Q204 Q342 Q253'),
+  240:cycleQSpec('Q200 Q343 Q201 Q344 Q206 Q211 Q203 Q204','Q342 Q253'),
   206:cycleQSpec('Q200 Q201 Q206 Q211 Q203 Q204'),
   207:cycleQSpec('Q200 Q201 Q239 Q203 Q204'),
   208:cycleQSpec('Q200 Q201 Q206 Q334 Q203 Q204 Q335 Q342 Q351','Q370'),
   209:cycleQSpec('Q200 Q201 Q239 Q203 Q204 Q257 Q256 Q336','Q403'),
-  220:cycleQSpec('Q216 Q217 Q244 Q245 Q246 Q247 Q241 Q200 Q203 Q204 Q301','Q365'),
+  220:cycleQSpec('Q216 Q217 Q244 Q245 Q246 Q247 Q241 Q200 Q203 Q204','Q301 Q365'),
   221:cycleQSpec('Q225 Q226 Q237 Q238 Q242 Q243 Q224 Q200 Q203 Q204 Q301'),
   247:cycleQSpec('Q339'),
   251:cycleQSpec('Q215 Q218 Q219 Q220 Q368 Q224 Q367 Q207 Q351 Q201 Q202 Q369 Q206 Q338 Q200 Q203 Q204 Q370 Q366','Q385 Q439'),
@@ -485,8 +608,8 @@ var CYCLE_Q_PARAMS={
   253:cycleQSpec('Q215 Q218 Q219 Q368 Q374 Q367 Q207 Q351 Q201 Q202 Q369 Q206 Q338 Q200 Q203 Q204 Q366','Q385 Q439'),
   // Studs (pp. 213, 218). The examples of the older manuals end before Q215 (iTNC 530,
   // TNC 320 10/2018: 256 after Q437, 257 after Q376), so the rest is optional.
-  256:cycleQSpec('Q218 Q424 Q219 Q425 Q220 Q368 Q224 Q367 Q207 Q351 Q201 Q202 Q206 Q200 Q203 Q204 Q370 Q437','Q215 Q369 Q338 Q385'),
-  257:cycleQSpec('Q223 Q222 Q368 Q207 Q351 Q201 Q202 Q206 Q200 Q203 Q204 Q370 Q376','Q215 Q369 Q338 Q385'),
+  256:cycleQSpec('Q218 Q424 Q219 Q425 Q220 Q368 Q224 Q367 Q207 Q351 Q201 Q202 Q206 Q200 Q203 Q204 Q370','Q437 Q215 Q369 Q338 Q385'),
+  257:cycleQSpec('Q223 Q222 Q368 Q207 Q351 Q201 Q202 Q206 Q200 Q203 Q204 Q370','Q376 Q215 Q369 Q338 Q385'),
   // Face milling (pp. 235, 481). Q367 of 233 is newer than the cycle; without it
   // the tool position is the start corner, as with Q367=-1.
   233:cycleQSpec('Q215 Q389 Q350 Q218 Q219 Q227 Q386 Q369 Q202 Q370 Q207 Q385 Q253 Q357 Q200 Q204 Q347 Q348 Q349 Q220 Q368 Q338','Q367'),
@@ -503,6 +626,19 @@ var CYCLE_Q_PARAMS={
   23:cycleQSpec('Q11 Q12','Q208'),
   24:cycleQSpec('Q9 Q10 Q11 Q12 Q14','Q438')
 };
+// Parameters that programs of older controls do not have. The control then uses its
+// stored default (p. 27, "Compatibility"); these are the values of the Cycle Picker.
+var CYCLE_LATE_DEFAULTS={220:{Q301:1},240:{Q342:0,Q253:500},256:{Q437:0},257:{Q376:-1}};
+// Adds them to a complete definition and returns the names of the added ones.
+function addLateCycleDefaults(cy){
+  var defaults=CYCLE_LATE_DEFAULTS[cy.type]||{}, added=[];
+  for(var q in defaults) if(cy[q]===undefined){ cy[q]=defaults[q]; added.push(q); }
+  return added;
+}
+// Whether `name` is a parameter of the cycle in `cy`.
+function hasCycleParameter(cy,name){
+  return !!cy&&!!CYCLE_Q_PARAMS[cy.type]&&!!CYCLE_Q_PARAMS[cy.type].allowed[name];
+}
 // The cycles that machine the contour subprograms of Cycle 14.
 function pocketCycle(type){ return type>=21&&type<=24; }
 function contourCycle(type){ return type===25||pocketCycle(type); }
@@ -1089,8 +1225,8 @@ function parseProgram(code){
 }
 
 function resolveQLine(line, qVars){
-  // Don't resolve the LHS of a Q assignment (Q1 = ...)
-  var assignMatch = line.match(/^(Q\d+\s*=\s*)(.*)/i);
+  // Don't resolve the LHS of a Q assignment (Q1 = ...) or of a cycle row (Q208 FMAX)
+  var assignMatch = line.match(/^(Q\d+\s*=?\s*)(.*)/i);
   if(assignMatch){
     // Only resolve RHS
     return assignMatch[1] + resolveQLineExpr(assignMatch[2], qVars);
@@ -1099,7 +1235,7 @@ function resolveQLine(line, qVars){
 }
 
 function resolveQLineExpr(line, qVars){
-  return line.replace(/([+-]?)Q(\d+)/gi, function(m, sign, n){
+  return line.replace(/([+-]?)Q(\d+)(?!\d|\s*=)/gi, function(m, sign, n){ // not Q200=... in a CYCL DEF row
     var v = qVars[parseInt(n)];
     if(v === undefined) return m;
     var num = parseFloat(v);
@@ -1473,20 +1609,43 @@ function validateProgram(code, liveEdit){
     var callsCycle=hasCycleDef&&(m89||m99||valModalCycle);
     if(m89) valModalCycle=true;
     if(m99) valModalCycle=false;
-    if(callsCycle){ valCycleRan=true; validateContourCall(line); }
+    if(callsCycle){ valCycleRan=true; checkChangedCycles(); validateContourCall(line); }
     if(callsCycle&&(valRcState==='RL'||valRcState==='RR'))
       probs.push({line:line,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 '+
         (m89||m99?'program R0 before the cycle call':'cancel the modal cycle call M89 with M99 first')});
   }
   function validateArcAxes(tokens,kind,line){
     for(var ai=1;ai<tokens.length;ai++) if(/^I?Z[+-]?\d/.test(tokens[ai])){
-      probs.push({line:line,sev:'err',msg:'Z in a '+kind+' block programs an arc in another plane, which is not supported \u2014 use LIN_Z for a simultaneous Z move (helix)'});
+      probs.push({line:line,sev:'err',msg:kind==='C'?'Z in a C block needs a circle center in the same plane \u2014 program CC with X and Z or with Y and Z, or use LIN_Z for a simultaneous Z move (helix)':
+        'Z in a '+kind+' block programs an arc in another plane, which is supported only for C and CP \u2014 use LIN_Z for a simultaneous Z move (helix)'});
       return;
     }
   }
   function validateArcEnd(end,line){
     if(end.incremental&&(end.x===null||end.y===null))
       probs.push({line:line,sev:'err',msg:'Incremental end point requires a preceding tool position'});
+  }
+  // C, CP and LP around a pole in the plane Z/X or Y/Z.
+  function validateUprightMove(kind,text,line){
+    var move=readUprightMove(kind,text,valPole,{x:valLastX,y:valLastY,z:valLastZ});
+    move.errors.forEach(function(msg){ probs.push({line:line,sev:'err',msg:msg}); });
+    if(!move.errors.length&&(valRcState==='RL'||valRcState==='RR')&&!/(?:^|\s)R0(?=\s|$)/.test(text))
+      probs.push({line:line,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 it is not simulated in the plane '+valPole.plane+', program R0 first'});
+    var moved=move.to&&valLastX!==null&&valLastY!==null&&Math.hypot(move.to.x-valLastX,move.to.y-valLastY)>1e-9;
+    valHasXYTangent=kind==='LP'&&!!moved;
+    if(move.to){ valLastX=move.to.x; valLastY=move.to.y; valLastZ=move.to.z; if(valLastZ!==null) valZ=valLastZ; }
+    else POLE_PLANES[valPole.plane].forEach(function(a){ if(a==='x') valLastX=null; else if(a==='y') valLastY=null; else valLastZ=null; });
+    noteUprightCorner(line,true);
+  }
+  // RND and CHF next to such a block. corner: a modifier block itself.
+  function noteUprightCorner(line,upright,corner){
+    if(corner){
+      if(valUpright) probs.push({line:line,sev:'err',msg:corner+' next to an arc or a polar line in the plane Z/X or Y/Z is not supported'});
+      valCorner={line:line,name:corner}; valUpright=false;
+      return;
+    }
+    if(valCorner&&upright) probs.push({line:valCorner.line,sev:'err',msg:valCorner.name+' next to an arc or a polar line in the plane Z/X or Y/Z is not supported'});
+    valCorner=null; valUpright=upright;
   }
   function validateFirstPositioningMove(line,hasMotion,isRapid){
     if(!hasMotion) return;
@@ -1519,6 +1678,8 @@ function validateProgram(code, liveEdit){
   var blkMax1={x:null,y:null,z:null};
   var _cylPending=false, _cylZ0_val=0; // cylinder blank size check state
   var lastCC=false, ccLine=-1, valCCX=null, valCCY=null;
+  // The pole with its plane; valCCX and valCCY are its coordinates in X/Y.
+  var valPole={x:null,y:null,z:null,plane:'X/Y'}, valUpright=false, valCorner=null;
   var valRcState='';
   var valRcLine=-1;
   var lastRcWasArc=false;
@@ -1530,6 +1691,7 @@ function validateProgram(code, liveEdit){
   var valZ=null;
   var valSurfZ=null;
   var valLastX=null, valLastY=null; // tracks XY position for geometry and compensation checks
+  var valLastZ=null; // programmed Z, null when it is not certain (valZ is the deepest one known)
   var valHasXYTangent=false;
   var valSpindleOn=false;
   var valSpindleS=0;
@@ -1611,6 +1773,7 @@ function validateProgram(code, liveEdit){
     var old=valTransform, skew=function(tf){ return Math.abs(tf.m[1])>1e-12; };
     var known=valLastX!==null&&valLastY!==null, axisWise=!skew(old)&&!skew(next);
     var now=untransformPoint(next,transformPoint(old,{x:valLastX||0,y:valLastY||0,z:valZ||0}));
+    if(valLastZ!==null) valLastZ+=old.t.z-next.t.z;
     if(!known&&!axisWise) valLastX=valLastY=null;
     if(valLastX!==null) valLastX=now.x;
     if(valLastY!==null) valLastY=now.y;
@@ -1628,9 +1791,9 @@ function validateProgram(code, liveEdit){
   }
   // The coordinates of the pole refer to the current datum (Klartext p. 84).
   function checkPolePlace(line){
-    if(!valPolePlace||valCCX===null||valCCY===null) return;
-    var now=transformPoint(valTransform,{x:valCCX,y:valCCY,z:0});
-    if(Math.hypot(now.x-valPolePlace.x,now.y-valPolePlace.y)>1e-6)
+    if(!valPolePlace||!poleKnown(valPole)) return;
+    var now=transformPoint(valTransform,{x:valPole.x||0,y:valPole.y||0,z:valPole.z||0});
+    if(Math.hypot(now.x-valPolePlace.x,now.y-valPolePlace.y)>1e-6||(valPole.z!==null&&Math.abs(now.z-valPolePlace.z)>1e-6))
       probs.push({line:line,sev:'warn',msg:'The pole CC was defined before the coordinate transformation and now refers to the new datum \u2014 program CC again'});
     valPolePlace=now;
   }
@@ -1655,6 +1818,7 @@ function validateProgram(code, liveEdit){
       probs.push({line:valCycleLine,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 program R0 before '+name});
     if(rigidTapping(valCallCycleNum)&&!(valSpindleS>0))
       probs.push({line:valCycleLine,sev:'err',msg:'CYCL '+valCallCycleNum+' requires a positive S on the current TOOL CALL'});
+    checkChangedCycles();
     validateFirstPositioningMove(valCycleLine,true,true);
     if(firstMoveLine<0) firstMoveLine=valCycleLine;
     valRotationMove=false; valHasXYTangent=false; lastRcWasArc=false;
@@ -1682,6 +1846,12 @@ function validateProgram(code, liveEdit){
           probs.push({line:valCycleLine,sev:'err',msg:'CYCL '+valCycleNum+': '+_seenQ+' is not supported by this simulated cycle'});
       }
     }
+    var _late=addLateCycleDefaults(_cycle);
+    if(_late.length&&!_missing) probs.push({line:valCycleLine,sev:'warn',msg:'CYCL '+valCycleNum+': '+_late.join(' and ')+
+      (_late.length>1?' are':' is')+' missing, as in programs of older controls \u2014 simulated with '+_late.map(function(q){ return q+' = '+_cycle[q]; }).join(', ')});
+    _cycle._complete=!_missing;
+    // The control stores the parameters of a cycle as Q parameters.
+    if(valCycleNum!==247) for(var _pq in _cycle) if(/^Q\d+$/.test(_pq)&&typeof _cycle[_pq]==='number') qVarsVal[_pq.slice(1)]=_cycle[_pq];
     var _rangeIssues=cycleRangeIssues(_cycle);
     for(var _ri=0;_ri<_rangeIssues.length;_ri++) probs.push({line:valCycleLine,sev:'err',msg:_rangeIssues[_ri]});
     if(valCycleNum===220||valCycleNum===221) validatePattern(_cycle,!_missing&&!_rangeIssues.length);
@@ -1690,7 +1860,6 @@ function validateProgram(code, liveEdit){
       if(valCycleNum===20) valContourData=_cycle; else valTrain=_cycle;
     }
     else if(valCycleNum!==247){ valCallCycle=_cycle; _cycle._usable=!_missing&&!_rangeIssues.length; }
-    if(valCycleNum===25&&valCycleQ.Q1===0) probs.push({line:valCycleLine,sev:'warn',msg:'CYCL 25: Q1 = 0: cycle will not execute'});
     if(valCycleNum===247&&typeof valCycleQ.Q339==='number'){
       var _preset=valCycleQ.Q339;
       if(_preset%1!==0||_preset<0||_preset>65535) probs.push({line:valCycleLine,sev:'err',msg:'CYCL 247: Q339 preset number must be a whole number within 0...65535'});
@@ -1699,6 +1868,29 @@ function validateProgram(code, liveEdit){
         valPreset=_preset;
       }
     }
+    checkCycleValues(_cycle,valCycleLine);
+  }
+  // A parameter changed after the definition acts from the next call on.
+  function changeCycleParameter(name,value,line){
+    [valCallCycle,valContourData,valTrain].forEach(function(cy){
+      if(!hasCycleParameter(cy,name)) return;
+      cy[name]=value; cy._changed=line;
+    });
+  }
+  function checkChangedCycles(){
+    [valCallCycle,valContourData,valTrain].forEach(function(cy){
+      if(!cy||cy._changed===undefined||(cy!==valCallCycle&&!contourCycle(valCallCycleNum))) return;
+      var line=cy._changed, issues=cycleRangeIssues(cy);
+      delete cy._changed;
+      cy._usable=cy._complete&&!issues.length;
+      issues.forEach(function(msg){ probs.push({line:line,sev:'err',msg:msg}); });
+      checkCycleValues(cy,line);
+    });
+  }
+  // Signs and values beside cycleRangeIssues().
+  function checkCycleValues(_cycle,valCycleLine){
+    var valCycleNum=_cycle.type, valCycleQ=_cycle;
+    if(valCycleNum===25&&valCycleQ.Q1===0) probs.push({line:valCycleLine,sev:'warn',msg:'CYCL 25: Q1 = 0: cycle will not execute'});
     var _cQ200=valCycleQ['Q200'],_cQ204=valCycleQ['Q204'];
     // Cycle 240 with Q343=1 centers to the diameter Q344; Q201 is not used (p. 124).
     var _depthQ=cycleDepthParameter(_cycle), _cQ201=valCycleQ[_depthQ];
@@ -1800,7 +1992,7 @@ function validateProgram(code, liveEdit){
     }
     if(valInCycle&&(expandedVal[i].cycleBreak||!/^Q\d+/.test(u))) finishCycleValidation();
     if(valCycleRan){
-      valCycleRan=false;
+      valCycleRan=false; valLastZ=null;
       if(valLastX!==null&&valLastY!==null){
         var _cycleTool=typeof getToolByNum==='function'?getToolByNum(valToolNum):null;
         var _cycleEnd=cycleEndPoint(valCallCycle,{x:valLastX,y:valLastY},_cycleTool?effectiveCompRadius(_cycleTool,valToolDR):NaN,_cycleTool);
@@ -1839,7 +2031,7 @@ function validateProgram(code, liveEdit){
       var _qNum = parseInt(_qValAssign[1].slice(1));
       var _qInspection=inspectQExpr(_qValAssign[2],qVarsVal);
       if(!_qInspection.ok) probs.push({line:srcI,sev:'err',msg:_qValAssign[1]+': '+_qInspection.msg});
-      else qVarsVal[_qNum] = _qInspection.value;
+      else { qVarsVal[_qNum] = _qInspection.value; changeCycleParameter('Q'+_qNum,_qInspection.value,srcI); }
       continue;
     }
     if(Object.keys(qVarsVal).length > 0) u = resolveQLine(u, qVarsVal);
@@ -1965,6 +2157,7 @@ function validateProgram(code, liveEdit){
 
     // ── TOOL CALL ──
     } else if(u.indexOf('TOOL CALL')===0){
+      valLastZ=null;
       if(!/^TOOL CALL \d+/.test(u))
         probs.push({line:srcI,sev:'err',msg:'Faulty block \u2014 expected: TOOL CALL <no.> Z S<rpm>'});
       if(!_speedCall&&(valRcState==='RL'||valRcState==='RR'))
@@ -2043,6 +2236,7 @@ function validateProgram(code, liveEdit){
         var _apa=u.match(/(?:^|\s)PA([+-]?\d+\.?\d*)/);
         var _aipa=u.match(/(?:^|\s)IPA([+-]?\d+\.?\d*)/);
         if(!lastCC) probs.push({line:srcI,sev:'err',msg:'Polar APPR requires a pole defined with CC'});
+        else if(valPole.plane!=='X/Y') probs.push({line:srcI,sev:'err',msg:'Polar APPR requires a pole CC with X and Y'});
         if(!_apr||(!_apa&&!_aipa)) probs.push({line:srcI,sev:'err',msg:'Polar APPR requires PR and PA/IPA coordinates'});
         if(_apa&&_aipa) probs.push({line:srcI,sev:'err',msg:'Polar APPR may contain PA or IPA, not both'});
         if(_apr&&parseFloat(_apr[1])<0) probs.push({line:srcI,sev:'err',msg:'Polar radius PR must not be negative'});
@@ -2061,6 +2255,8 @@ function validateProgram(code, liveEdit){
         if(_apprIy&&valLastY!==null) valLastY+=parseFloat(_apprIy[1]); else if(_apprY) valLastY=parseFloat(_apprY[1]);
       }
       var _apprIz=u.match(/(?:^|\s)IZ([+-]?\d+\.?\d*)/), _apprZ=u.match(/(?:^|\s)Z([+-]?\d+\.?\d*)/);
+      if(_apprIz) valLastZ=valLastZ===null?null:valLastZ+parseFloat(_apprIz[1]); else if(_apprZ) valLastZ=parseFloat(_apprZ[1]);
+      noteUprightCorner(srcI,false);
       if(_apprIz) valZ=(valZ===null?0:valZ)+parseFloat(_apprIz[1]); else if(_apprZ) valZ=parseFloat(_apprZ[1]);
       valRcState=(_apprRc==='RL'||_apprRc==='RR')?_apprRc:'';
       valRcLine=valRcState?srcI:-1;
@@ -2112,6 +2308,7 @@ function validateProgram(code, liveEdit){
           var _dpa=_depMotion.match(/(?:^|\s)PA([+-]?\d+\.?\d*)/);
           var _dipa=_depMotion.match(/(?:^|\s)IPA([+-]?\d+\.?\d*)/);
           if(!lastCC) probs.push({line:srcI,sev:'err',msg:'DEP PLCT requires a pole defined with CC'});
+          else if(valPole.plane!=='X/Y') probs.push({line:srcI,sev:'err',msg:'DEP PLCT requires a pole CC with X and Y'});
           if(!_dpr||(!_dpa&&!_dipa)) probs.push({line:srcI,sev:'err',msg:'DEP PLCT requires PR and PA/IPA coordinates'});
           if(_dpa&&_dipa) probs.push({line:srcI,sev:'err',msg:'DEP PLCT may contain PA or IPA, not both'});
           if(_dpr&&parseFloat(_dpr[1])<0) probs.push({line:srcI,sev:'err',msg:'Polar radius PR must not be negative'});
@@ -2130,6 +2327,7 @@ function validateProgram(code, liveEdit){
           if(_depIy&&valLastY!==null) valLastY+=parseFloat(_depIy[1]); else if(_depY) valLastY=parseFloat(_depY[1]);
         }
         var _depIz=_depMotion.match(/(?:^|\s)IZ([+-]?\d+\.?\d*)/), _depZ=_depMotion.match(/(?:^|\s)Z([+-]?\d+\.?\d*)/);
+        if(_depIz) valLastZ=valLastZ===null?null:valLastZ+parseFloat(_depIz[1]); else if(_depZ) valLastZ=parseFloat(_depZ[1]);
         if(_depIz) valZ=(valZ===null?0:valZ)+parseFloat(_depIz[1]); else if(_depZ) valZ=parseFloat(_depZ[1]);
       }
       applyValidatorMStart(_depMs);
@@ -2142,32 +2340,25 @@ function validateProgram(code, liveEdit){
       if(firstMoveLine<0) firstMoveLine=srcI;
 
     } else if(toks[0]==='CC'){
-      rejectUnknownTokens(toks,1,[/^I?[XY][+-]?\d+(?:\.\d+)?$/],srcI);
+      rejectUnknownTokens(toks,1,[/^I?[XYZ][+-]?\d+(?:\.\d+)?$/],srcI);
       rejectDuplicateFields(toks,1,srcI);
-      var _ccixm=u.match(/(?:^|\s)IX([+-]?\d+\.?\d*)/), _cciym=u.match(/(?:^|\s)IY([+-]?\d+\.?\d*)/);
-      var _ccxm=u.match(/(?:^|\s)X([+-]?\d+\.?\d*)/), _ccym=u.match(/(?:^|\s)Y([+-]?\d+\.?\d*)/);
-      if(!_ccixm&&!_cciym&&!_ccxm&&!_ccym){
-        if(valLastX===null||valLastY===null) probs.push({line:srcI,sev:'err',msg:'CC without coordinates requires a preceding tool position'});
-        else { valCCX=valLastX; valCCY=valLastY; }
-      } else {
-        if((_ccixm&&valLastX===null)||(_cciym&&valLastY===null))
-          probs.push({line:srcI,sev:'err',msg:'Incremental CC requires a preceding tool position'});
-        if(_ccixm&&valLastX!==null) valCCX=valLastX+parseFloat(_ccixm[1]);
-        else if(_ccxm) valCCX=parseFloat(_ccxm[1]);
-        else if(valCCX===null&&valLastX!==null) valCCX=valLastX;
-        if(_cciym&&valLastY!==null) valCCY=valLastY+parseFloat(_cciym[1]);
-        else if(_ccym) valCCY=parseFloat(_ccym[1]);
-        else if(valCCY===null&&valLastY!==null) valCCY=valLastY;
-      }
+      var _ccRead=readPole(u,{x:valLastX,y:valLastY,z:valLastZ},valPole);
+      // An incremental Z after a cycle has a value only in the simulation.
+      // A Q parameter without a value has its own message.
+      if(_ccRead.error&&!/[XYZ][+-]?Q/.test(u)&&!(/(?:^|\s)IZ/.test(u)&&valLastZ===null&&/^Incremental/.test(_ccRead.error)))
+        probs.push({line:srcI,sev:'err',msg:_ccRead.error});
+      if(_ccRead.pole) valPole=_ccRead.pole;
+      else if(/(?:^|\s)I?Z/.test(u)) valPole={x:null,y:null,z:null,plane:/(?:^|\s)I?Y/.test(u)?'Y/Z':'Z/X'};
+      valCCX=valPole.plane==='X/Y'?valPole.x:null; valCCY=valPole.plane==='X/Y'?valPole.y:null;
       lastCC=true; ccLine=srcI; pendingCC=true;
-      valPolePlace=valCCX===null||valCCY===null?null:transformPoint(valTransform,{x:valCCX,y:valCCY,z:0});
+      valPolePlace=poleKnown(valPole)?transformPoint(valTransform,{x:valPole.x||0,y:valPole.y||0,z:valPole.z||0}):null;
 
     // ── C arc ──
     } else if(/^C(\s|$)/.test(u)){
       var _cMInfo=analyzeMFunctionTail(toks,1), _cMotionTokens=_cMInfo.motionTokens;
       var _cMotion=_cMotionTokens.join(' '), _cEmbeddedMs=_cMInfo.codes;
       validateMTail(_cMInfo,srcI,'positioning');
-      validateArcAxes(_cMotionTokens,'C',srcI);
+      if(valPole.plane==='X/Y') validateArcAxes(_cMotionTokens,'C',srcI);
       rejectUnknownTokens(_cMotionTokens,1,[/^I?[XYZ][+-]?\d+(?:\.\d+)?$/, /^LIN_Z[+-]?\d+(?:\.\d+)?$/, /^DR[+-]$/, /^(?:FMAX|FAUTO|F\+?\d+(?:\.\d+)?)$/, /^(?:RL|RR|R0)$/],srcI);
       rejectDuplicateFields(_cMotionTokens,1,srcI);
       validatePositioningFeed(_cMotionTokens,srcI);
@@ -2178,6 +2369,16 @@ function validateProgram(code, liveEdit){
       if(/\bRL\b/.test(_cMotion)||/\bRR\b/.test(_cMotion))
         probs.push({line:srcI,sev:'err',msg:'Radius comp. may not begin on an arc \u2014 activate RL/RR on an L block'});
       pendingCC=false; lastRcWasArc=true;
+      if(valPole.plane!=='X/Y'){
+        valRotationMove=false;
+        validateUprightMove('C',_cMotion,srcI);
+        validateFirstPositioningMove(srcI,true,/\bFMAX\b/.test(_cMotion));
+        validateCycleCallByM(_cEmbeddedMs,srcI);
+        applyValidatorMEnd(_cEmbeddedMs);
+        if(firstMoveLine<0) firstMoveLine=srcI;
+        continue;
+      }
+      noteUprightCorner(srcI,false);
       var _cEnd=cartesianArcEnd(_cMotion,{x:valLastX,y:valLastY,z:valZ}), _cEndX=_cEnd.x, _cEndY=_cEnd.y;
       validateArcEnd(_cEnd,srcI);
       checkMoveAfterRotation(_cMotion,srcI);
@@ -2185,11 +2386,11 @@ function validateProgram(code, liveEdit){
       if(valLastX!==null&&valLastY!==null&&valCCX!==null&&valCCY!==null&&_cEndX!==null&&_cEndY!==null){
         var _cStartR=Math.hypot(valLastX-valCCX,valLastY-valCCY);
         var _cEndR=Math.hypot(_cEndX-valCCX,_cEndY-valCCY);
-        if(_cStartR<1e-9||Math.abs(_cStartR-_cEndR)>1e-4)
+        if(!onCircle(_cStartR,_cEndR))
           probs.push({line:srcI,sev:'err',msg:'C end point is not on the circle defined by the start point and CC'});
       }
       if(_cEndX!==null) valLastX=_cEndX; if(_cEndY!==null) valLastY=_cEndY;
-      valZ=_cEnd.z;
+      valZ=_cEnd.z; if(/(?:^|\s)LIN_Z/.test(_cMotion)) valLastZ=_cEnd.z;
       validateFirstPositioningMove(srcI,_cEnd.programmed,/\bFMAX\b/.test(_cMotion));
       validateCycleCallByM(_cEmbeddedMs,srcI);
       applyValidatorMEnd(_cEmbeddedMs);
@@ -2221,7 +2422,8 @@ function validateProgram(code, liveEdit){
           probs.push({line:srcI,sev:'err',msg:'CR geometry is impossible \u2014 end-point chord must be greater than 0 and no longer than 2R'});
       }
       if(_crEndX!==null) valLastX=_crEndX; if(_crEndY!==null) valLastY=_crEndY;
-      valZ=_crEnd.z;
+      valZ=_crEnd.z; if(/(?:^|\s)LIN_Z/.test(_crMotion)) valLastZ=_crEnd.z;
+      noteUprightCorner(srcI,false);
       validateFirstPositioningMove(srcI,_crEnd.programmed,/\bFMAX\b/.test(_crMotion));
       validateCycleCallByM(_crEmbeddedMs,srcI);
       applyValidatorMEnd(_crEmbeddedMs);
@@ -2248,7 +2450,8 @@ function validateProgram(code, liveEdit){
         probs.push({line:srcI,sev:'err',msg:'Radius comp. may not begin on an arc \u2014 activate RL/RR on an L block'});
       if(!valHasXYTangent) probs.push({line:srcI,sev:'err',msg:'CT requires a preceding XY contour move to define the tangent'});
       if(_ctEnd.x!==null) valLastX=_ctEnd.x; if(_ctEnd.y!==null) valLastY=_ctEnd.y;
-      valZ=_ctEnd.z;
+      valZ=_ctEnd.z; if(/(?:^|\s)LIN_Z/.test(_ctMotion)) valLastZ=_ctEnd.z;
+      noteUprightCorner(srcI,false);
       validateFirstPositioningMove(srcI,_ctEnd.programmed,/\bFMAX\b/.test(_ctMotion));
       validateCycleCallByM(_ctEmbeddedMs,srcI);
       applyValidatorMEnd(_ctEmbeddedMs);
@@ -2267,6 +2470,16 @@ function validateProgram(code, liveEdit){
       applyValidatorMStart(_lpEmbeddedMs);
       if(!lastCC) probs.push({line:srcI,sev:'err',msg:'Polar origin undefined \u2014 program CC before LP'});
       checkPolePlace(srcI); valRotationMove=false;
+      if(valPole.plane!=='X/Y'){
+        validateUprightMove('LP',_lpMotion,srcI);
+        if(/\bR0\b/.test(_lpMotion)){ valRcState=''; valRcLine=-1; }
+        validateFirstPositioningMove(srcI,true,/\bFMAX\b/.test(_lpMotion));
+        validateCycleCallByM(_lpEmbeddedMs,srcI);
+        applyValidatorMEnd(_lpEmbeddedMs);
+        if(firstMoveLine<0) firstMoveLine=srcI;
+        continue;
+      }
+      noteUprightCorner(srcI,false);
       var _vpr=_lpMotion.match(/(?:^|\s)PR([+-]?\d+\.?\d*)/);
       var _vpa=_lpMotion.match(/(?:^|\s)PA([+-]?\d+\.?\d*)/);
       var _vipa=_lpMotion.match(/(?:^|\s)IPA([+-]?\d+\.?\d*)/);
@@ -2301,6 +2514,17 @@ function validateProgram(code, liveEdit){
       applyValidatorMStart(_cpEmbeddedMs);
       if(!lastCC) probs.push({line:srcI,sev:'err',msg:'Polar origin undefined \u2014 program CC before CP'});
       checkPolePlace(srcI); valRotationMove=false;
+      if(valPole.plane!=='X/Y'){
+        if(!/(?:^|\s)DR[+-]/.test(_cpMotion)) probs.push({line:srcI,sev:'err',msg:'Rotation direction DR missing'});
+        validateUprightMove('CP',_cpMotion,srcI);
+        validateFirstPositioningMove(srcI,true,/\bFMAX\b/.test(_cpMotion));
+        validateCycleCallByM(_cpEmbeddedMs,srcI);
+        applyValidatorMEnd(_cpEmbeddedMs);
+        lastRcWasArc=true;
+        if(firstMoveLine<0) firstMoveLine=srcI;
+        continue;
+      }
+      noteUprightCorner(srcI,false);
       var _vcpa=_cpMotion.match(/(?:^|\s)PA([+-]?\d+\.?\d*)/), _vcipa=_cpMotion.match(/(?:^|\s)IPA([+-]?\d+\.?\d*)/);
       if(_vcpa&&_vcipa) probs.push({line:srcI,sev:'err',msg:'CP may contain PA or IPA, not both'});
       if(_cpMotion.indexOf('DR+')<0&&_cpMotion.indexOf('DR-')<0) probs.push({line:srcI,sev:'err',msg:'Rotation direction DR missing'});
@@ -2326,6 +2550,7 @@ function validateProgram(code, liveEdit){
       var _vcpiz=_cpMotion.match(/(?:^|\s)IZ([+-]?\d+\.?\d*)/), _vcpz=_cpMotion.match(/(?:^|\s)Z([+-]?\d+\.?\d*)/);
       if(_vcpiz) valZ=(valZ===null?0:valZ)+parseFloat(_vcpiz[1]);
       else if(_vcpz) valZ=parseFloat(_vcpz[1]);
+      if(_vcpiz) valLastZ=valLastZ===null?null:valLastZ+parseFloat(_vcpiz[1]); else if(_vcpz) valLastZ=parseFloat(_vcpz[1]);
       validateFirstPositioningMove(srcI,!!(_vcpa||_vcipa||_vcpiz||_vcpz),/\bFMAX\b/.test(_cpMotion));
       validateCycleCallByM(_cpEmbeddedMs,srcI);
       applyValidatorMEnd(_cpEmbeddedMs);
@@ -2402,6 +2627,9 @@ function validateProgram(code, liveEdit){
           probs.push({line:srcI,sev:'err',msg:'Radius comp. '+valRcState+' on a pure Z move \u2014 comp needs XY motion'});
       }
       valLastX=_newVX4; valLastY=_newVY4;
+      var _zm4=_lMotion.match(/(?:^|\s)(I?)Z([+-]?\d+\.?\d*)/);
+      if(_zm4) valLastZ=!_zm4[1]?parseFloat(_zm4[2]):valLastZ===null?null:valLastZ+parseFloat(_zm4[2]);
+      noteUprightCorner(srcI,false);
       if(!isNaN(parseFloat((_lMotion.match(/\bF\+?(\d+\.?\d*)/)||[])[1]))) {
         var _fv=parseFloat((_lMotion.match(/\bF\+?(\d+\.?\d*)/)||[0,0])[1]);
         if(_fv>100000) probs.push({line:srcI,sev:'warn',msg:'Feed rate F'+_fv+' exceeds 100000 mm/min'});
@@ -2418,6 +2646,7 @@ function validateProgram(code, liveEdit){
       var _rndRm=u.match(/(?:^|\s)R\+?(\d+\.?\d*)/);
       if(!_rndRm||parseFloat(_rndRm[1])<=0)
         probs.push({line:srcI,sev:'err',msg:'Rounding radius must be greater than 0'});
+      noteUprightCorner(srcI,false,'RND');
 
     // ── CHF ──
     } else if(toks[0]==='CHF'){
@@ -2427,6 +2656,7 @@ function validateProgram(code, liveEdit){
       var _chfm=u.match(/^CHF\s+\+?(\d+(?:\.\d+)?)(?:\s|$)/);
       if(!_chfm||parseFloat(_chfm[1])<=0)
         probs.push({line:srcI,sev:'err',msg:'Chamfer length must be greater than 0'});
+      noteUprightCorner(srcI,false,'CHF');
 
     // ── CYCL DEF 7, 8, 10: act at once, the cycle armed for CYCL CALL stays ──
     } else if(/^(?:CYCL DEF (?:7|8|10)(?=[.\s]|$)|TRANS DATUM (?:AXIS|RESET)\b)/.test(u)){
@@ -2526,14 +2756,14 @@ function validateProgram(code, liveEdit){
           probs.push({line:srcI,sev:'err',msg:'CYCL CALL POS requires all three coordinates X, Y and Z'});
         var _callEnd=cartesianArcEnd(_callMotion,{x:valLastX,y:valLastY,z:null});
         validateArcEnd(_callEnd,srcI);
-        valRotationMove=false;
+        valRotationMove=false; valLastZ=null;
         if(_callEnd.x!==null) valLastX=_callEnd.x; if(_callEnd.y!==null) valLastY=_callEnd.y;
         valHasXYTangent=false; lastRcWasArc=false;
         validateFirstPositioningMove(srcI,true,/\bFMAX\b/.test(_callMotion));
         if(firstMoveLine<0) firstMoveLine=srcI;
       }
       if(!hasCycleDef){ if(!valSkippedCycle) probs.push({line:srcI,sev:'err',msg:'No cycle defined \u2014 CYCL DEF missing before CYCL CALL'}); }
-      else { valCycleRan=true; validateContourCall(srcI); }
+      else { valCycleRan=true; checkChangedCycles(); validateContourCall(srcI); }
       if(valRcState==='RL'||valRcState==='RR')
         probs.push({line:srcI,sev:'err',msg:'Radius comp. '+valRcState+' active \u2014 program R0 before CYCL CALL'});
       if(rigidTapping(valCallCycleNum) && !(valSpindleS>0))
@@ -2612,6 +2842,7 @@ function parseProgramBounded(code){
   var hasBlkDefinition = false;
   var boxMinComplete = false, boxMaxComplete = false;
   var ccx=null, ccy=null;
+  var pole={x:null,y:null,z:null,plane:'X/Y'}; // ccx and ccy are its coordinates in X/Y, else null
   var feed = DEFAULT_FEED;
   lastDefinedFeed = DEFAULT_FEED;
   // FAUTO in the supported fixed cycles follows the feed from the current
@@ -2637,11 +2868,13 @@ function parseProgramBounded(code){
   var qVars = {};         // Q parameter values {1:50, 2:30, ...}
   var qSnapshots = [null]; // immutable snapshots of qVars indexed by qSnapId (0 = empty)
   var curQSnapId = 0;
+  var cycleOnlyQ = {};    // values that only a cycle definition has set: not shown in Q-Watch
+  var openCycle = null;   // the cycle whose Q rows are being read
   var curCC = null;       // latest CC pole {x, y} shared by reference across segments
   var _metaCC = null, _metaCycleType = 0, _metaQSnapId = 0, _metaOriginLine = 0;
   function _snapshotQVars(){
     var snap = {};
-    for(var qk in qVars) if(Object.prototype.hasOwnProperty.call(qVars, qk)) snap[qk] = qVars[qk];
+    for(var qk in qVars) if(Object.prototype.hasOwnProperty.call(qVars, qk)&&!cycleOnlyQ[qk]) snap[qk] = qVars[qk];
     qSnapshots.push(snap);
     return qSnapshots.length - 1;
   }
@@ -2887,12 +3120,28 @@ function parseProgramBounded(code){
   function pushContourArc(geom,rapid,srcLine,rc,maxStep){
     var steps=Math.max(8,Math.ceil(Math.abs(geom.sweep)/(maxStep||Math.PI/32)));
     checkBudget(steps,srcLine);
+    var endR=geom.open?Math.hypot(geom.to.x-geom.cx,geom.to.y-geom.cy):geom.r;
     for(var ai=1;ai<=steps;ai++){
       var t=ai/steps, ang=geom.a0+geom.sweep*t;
-      var target={x:geom.cx+geom.r*Math.cos(ang),y:geom.cy+geom.r*Math.sin(ang),z:geom.from.z+(geom.to.z-geom.from.z)*t};
+      var r=geom.r+(endR-geom.r)*t;
+      var target={x:geom.cx+r*Math.cos(ang),y:geom.cy+r*Math.sin(ang),z:geom.from.z+(geom.to.z-geom.from.z)*t};
       if(ai===steps) target=pointCopy(geom.to);
       pushSeg(target,rapid,srcLine,rc,false,false,false,geom);
     }
+  }
+
+  // An arc in the plane Z/X or Y/Z becomes short 3D lines. It has no contour
+  // element: compensation, RND and tangents work in X/Y only.
+  function pushUprightArc(mv){
+    var arc=mv.upright, axes=POLE_PLANES[arc.pole.plane], from=mv.from, count=sub.length;
+    var steps=Math.max(8,Math.ceil(Math.abs(arc.sweep)/(2*Math.PI)*cycleArcSegments(Math.max(arc.r0,arc.r1))));
+    checkBudget(steps,mv.srcLine);
+    for(var i=1;i<=steps;i++){
+      var t=i/steps, a=arc.a0+arc.sweep*t, r=arc.r0+(arc.r1-arc.r0)*t, to=pointCopy(i===steps?mv.target:from);
+      if(i<steps){ to[axes[0]]=arc.pole[axes[0]]+r*Math.cos(a); to[axes[1]]=arc.pole[axes[1]]+r*Math.sin(a); }
+      pushSeg(to,mv.rapid,mv.srcLine,mv.rc);
+    }
+    for(;count<sub.length;count++) sub[count].uprightArc=true;
   }
 
   function pushSpecialSegment(to,rapid,srcLine,rc,rcActivation,geom,extra){
@@ -2927,7 +3176,7 @@ function parseProgramBounded(code){
   function lastContourSegment(){
     for(var si=sub.length-1;si>=0;si--){
       var seg=sub[si];
-      if(seg.rcGeom) return seg;
+      if(seg.rcGeom||seg.uprightArc) return seg;
     }
     return null;
   }
@@ -2939,7 +3188,7 @@ function parseProgramBounded(code){
   }
 
   function exactEndTangent(seg){
-    if(!seg) return null;
+    if(!seg||seg.uprightArc) return null;
     var dx=seg.to.x-seg.from.x,dy=seg.to.y-seg.from.y;
     if(Math.hypot(dx,dy)<1e-9) return null;
     if(seg.rcGeom){
@@ -4100,6 +4349,7 @@ function parseProgramBounded(code){
 
   // One waiting contour element: an exact arc (geom) or a straight line.
   function pushPendingMove(mv){
+    if(mv.upright&&mv.upright.pole) return pushUprightArc(mv);
     if(!mv.geom) return pushContourLine(mv.target, mv.rapid, mv.srcLine, mv.rc, mv.rcActivation, mv.kind||'L');
     pushContourArc(mv.geom, mv.rapid, mv.srcLine, mv.rc, Math.PI/32);
     return mv.geom;
@@ -4138,6 +4388,28 @@ function parseProgramBounded(code){
   // The compensation reads the mark on the element that is in the toolpath.
   function markAfterDegenerateChf(geom){
     (geom.placed||geom).afterDegenerateChf=true;
+  }
+
+  // Behind its last Q row: the control has stored the parameters as Q parameters,
+  // so the program can read them (FN 1: Q201 = Q201 + -2).
+  function closeCycleDefinition(){
+    var cy=openCycle, userValue=false; openCycle=null;
+    addLateCycleDefaults(cy);
+    if(cy.type===247) return; // the preset number is no program variable
+    for(var q in cy){
+      if(!/^Q\d+$/.test(q)||typeof cy[q]!=='number') continue;
+      var n=q.slice(1);
+      if(qVars[n]===undefined) cycleOnlyQ[n]=true;
+      else if(!cycleOnlyQ[n]&&qVars[n]!==cy[q]) userValue=true;
+      qVars[n]=cy[q];
+    }
+    if(userValue) _metaQSnapId=curQSnapId=_snapshotQVars();
+  }
+
+  // An assignment after the definition acts from the next call of the cycle on.
+  function changeCycleParameter(name,value){
+    if(pendingMoves.some(function(mv){ return mv.m99; })) flushPending(); // these calls came before it
+    [activeCycle,trainDef,contourData].forEach(function(cy){ if(hasCycleParameter(cy,name)) cy[name]=value; });
   }
 
   function flushPending(){
@@ -4179,6 +4451,11 @@ function parseProgramBounded(code){
         continue;
       }
       var nextMv=pendingMoves[mi+1];
+      if(mv.upright||nextMv.upright){
+        pushParseProblem(parseProblems,{line:mod.line!=null?mod.line:mv.srcLine,sev:'err',msg:mod.type+' next to an arc or a polar line in the plane Z/X or Y/Z is not supported \u2014 modifier ignored'});
+        pushPendingMove(mv);
+        continue;
+      }
       if(mv.geom||nextMv.geom){ insertArcCorner(mv,nextMv,mod); continue; }
       var corner=mv.target;
       var in_dx=corner.x-pos.x, in_dy=corner.y-pos.y;
@@ -4259,12 +4536,27 @@ function parseProgramBounded(code){
     if(!(pendingMoves.length&&pendingMoves[pendingMoves.length-1].modifier)) flushPending();
   }
 
+  // C, CP and LP around a pole in the plane Z/X or Y/Z. Returns true when the
+  // block ends the program (M2/M30).
+  function runUprightMove(index,kind,text,codes,callCycle,feedState,srcLine){
+    var move=readUprightMove(kind,text,pole,pos), msg=move.errors[0]||'';
+    if(/(?:^|\s)R0(?=\s|$)/.test(text)) rcState='R0';
+    if(!msg&&(rcState==='RL'||rcState==='RR')) msg='Radius comp. '+rcState+' active \u2014 it is not simulated in the plane '+pole.plane;
+    if(msg){
+      pushParseProblem(parseProblems,{line:srcLine,sev:'err',msg:msg+' \u2014 '+kind+' block rejected'});
+      applyKnownMEnd(codes);
+      endPositioningFeed(feedState);
+      return finishMControlBlock(codes,srcLine);
+    }
+    return finishArcBlock(index,null,move.to,kind,codes,callCycle,feedState,srcLine,move.arc||{});
+  }
+
   // Returns true when the block ends the program (M2/M30).
-  function finishArcBlock(index,geom,target,kind,codes,callCycle,feedState,srcLine){
+  function finishArcBlock(index,geom,target,kind,codes,callCycle,feedState,srcLine,upright){
     var mv={from:pointCopy(pos),target:pointCopy(target),geom:geom,kind:kind,rapid:feedState.rapid,srcLine:srcLine,
       originLine:_metaOriginLine,rc:rcState,feed:feed,spindleOn:spindleOn,spindleDir:spindleDir,spindleS:spindleS,
       coolantOn:coolantOn,blockIdx:blockIndex,modifier:null,rcActivation:false,m99:callCycle,mCodes:codes.slice(),
-      cc:curCC,cycleType:activeCycle?activeCycle.type:0,qSnapId:curQSnapId};
+      cc:curCC,cycleType:activeCycle?activeCycle.type:0,qSnapId:curQSnapId,upright:upright||null};
     pendingMoves.push(mv);
     pos=pointCopy(target);
     applyKnownMEnd(codes);
@@ -4326,8 +4618,10 @@ function parseProgramBounded(code){
       .trim();
     line = normalizeNcBlockWhitespace(line);
     if(/^(L|C|CR|CT|LP|CP|APPR|DEP|RND|CHF|CYCL CALL)\b/.test(line)) line = normalizePositioningFeedText(line);
+    if(inCycleParamBlock&&!openCycle) openCycle = defActiveParams||activeCycle; // the row before was CYCL DEF
     if(expandedProg[i].cycleBreak){ inCycleParamBlock = false; transformDef = null; } // an LBL, CALL LBL or FN jump stood here
-    if(pendingPattern&&(expandedProg[i].cycleBreak||!CYCLE_Q_ROW.test(line))) runPattern();
+    if(openCycle&&(expandedProg[i].cycleBreak||!(CYCLE_Q_ROW.test(line)||cycleToolName(openCycle.type,line)))) closeCycleDefinition();
+    if(pendingPattern&&!openCycle) runPattern();
     // A contour subprogram of Cycle 14 is read by the contour cycle, not run (the
     // validator reports one that the program reaches before M2/M30).
     if(contourBodyLines[_metaOriginLine]!==undefined&&_metaOriginLine===srcLineI){ inCycleParamBlock=false; continue; }
@@ -4339,10 +4633,11 @@ function parseProgramBounded(code){
     // Strip FN 0–4 prefix BEFORE Q resolution so the assignment LHS (Q1 = …) is protected.
     // FN 0: assign, FN 1: add, FN 2: subtract, FN 3: multiply, FN 4: divide —
     // Heidenhain writes the operator in the expression itself, so stripping the prefix suffices.
-    if(/^FN\s*[0-4]\s*:/i.test(line)) line = line.replace(/^FN\s*[0-4]\s*:/i,'').trim();
+    // FN never belongs to a cycle definition.
+    if(/^FN\s*[0-4]\s*:/i.test(line)){ line = line.replace(/^FN\s*[0-4]\s*:/i,'').trim(); inCycleParamBlock = false; }
 
     // Resolve Q parameters in line before parsing
-    if(Object.keys(qVars).length > 0 && !/^Q\d+\s*=/.test(line)) line = resolveQLine(line, qVars);
+    if(Object.keys(qVars).length > 0 && !/^Q\d/.test(line)) line = resolveQLine(line, qVars);
     if(compat) line = resolveFeedUnits(line, spindleS, toolNum);
     if(line.indexOf('M')>=0&&/\bM\d/.test(line)) trackModalM(line);
 
@@ -4385,8 +4680,8 @@ function parseProgramBounded(code){
         var qCheck=inspectQExpr(_qExpr,qVars);
         if(!qCheck.ok){
           pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:qCheck.msg});
+          if(_paramCycle) _paramCycle['Q'+_qNum]=NaN; else changeCycleParameter('Q'+_qNum,NaN);
           qVars[_qNum]=NaN;
-          if(_paramCycle) _paramCycle['Q'+_qNum]=NaN;
           continue;
         }
       }
@@ -4411,6 +4706,8 @@ function parseProgramBounded(code){
         if(_qNum===201 && typeof _qVal==='number' && _qVal>0) console.warn('Q201 depth should be negative (below surface), got +'+_qVal);
       } else {
         qVars[_qNum] = evalQExpr(_qExpr, qVars);
+        delete cycleOnlyQ[_qNum];
+        changeCycleParameter('Q'+_qNum,qVars[_qNum]);
         curQSnapId = _snapshotQVars();
         _metaQSnapId = curQSnapId;
       }
@@ -4685,14 +4982,13 @@ function parseProgramBounded(code){
       if(finishMControlBlock(_depCodes,srcLineI)) break;
     }
     else if(line.indexOf('CC')===0){
-      var cix=line.match(/(?:^|\s)IX([+-]?\d+\.?\d*)/), ciy=line.match(/(?:^|\s)IY([+-]?\d+\.?\d*)/);
-      var cx=line.match(/(?:^|\s)X([+-]?\d+\.?\d*)/), cy=line.match(/(?:^|\s)Y([+-]?\d+\.?\d*)/);
-      if(!cix&&!ciy&&!cx&&!cy){ ccx=pos.x; ccy=pos.y; }
+      var ccRead=readPole(line,pos,pole);
+      if(ccRead.error) pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:ccRead.error});
       else {
-        if(cix) ccx=pos.x+parseFloat(cix[1]); else if(cx) ccx=parseFloat(cx[1]); else if(ccx===null) ccx=pos.x;
-        if(ciy) ccy=pos.y+parseFloat(ciy[1]); else if(cy) ccy=parseFloat(cy[1]); else if(ccy===null) ccy=pos.y;
+        pole=ccRead.pole;
+        ccx=pole.plane==='X/Y'?pole.x:null; ccy=pole.plane==='X/Y'?pole.y:null;
+        curCC=pole.plane==='X/Y'?{x:ccx,y:ccy}:pole; _metaCC=curCC;
       }
-      if(ccx!==null && ccy!==null){ curCC={x:ccx,y:ccy}; _metaCC=curCC; }
     }
     else if(/^C(\s|$)/.test(line)){
       flushBeforeArc();
@@ -4702,6 +4998,10 @@ function parseProgramBounded(code){
       var _callCycleC=cycleCallForMCodes(_mCodesC);
       var _cCore=positioningTextBeforeM(line);
       var _cFeedState=beginPositioningFeed(_cCore);
+      if(pole.plane!=='X/Y'){
+        if(runUprightMove(i,'C',_cCore,_mCodesC,_callCycleC,_cFeedState,srcLineI)) break;
+        continue;
+      }
       var cTo=cartesianArcEnd(_cCore,pos), endX=cTo.x, endY=cTo.y;
       var dr = _cCore.indexOf('DR-')>=0 ? -1 : 1;
       if(/\bRL\b/.test(_cCore)) rcState='RL'; else if(/\bRR\b/.test(_cCore)) rcState='RR'; else if(/(?:^|\s)R0(?=\s|$)/.test(_cCore)) rcState='R0'; // token match — 'R0.5' (CR radius) must NOT cancel compensation
@@ -4709,18 +5009,16 @@ function parseProgramBounded(code){
       if(ccx!==null && ccy!==null){
         var R = Math.sqrt((pos.x-ccx)*(pos.x-ccx)+(pos.y-ccy)*(pos.y-ccy));
         var _cEndRadius=Math.sqrt((endX-ccx)*(endX-ccx)+(endY-ccy)*(endY-ccy));
-        if(R<1e-9||Math.abs(R-_cEndRadius)>1e-4){
+        if(!onCircle(R,_cEndRadius)){
           pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:'C end point is not on the circle defined by the start point and CC \u2014 arc rejected'});
           applyKnownMEnd(_mCodesC);
           endPositioningFeed(_cFeedState);
           continue;
         }
         var cFrom=pointCopy(pos);
-        var a0 = Math.atan2(pos.y-ccy, pos.x-ccx);
-        var a1 = Math.atan2(endY-ccy, endX-ccx);
-        var sweep;
-        sweep=directedArcSweep(a0,a1,dr);
-        _cGeom=arcGeom(cFrom,cTo,ccx,ccy,R,a0,sweep,srcLineI,'C');
+        var _cArc=centerArc(cFrom,cTo,ccx,ccy,dr);
+        _cGeom=arcGeom(cFrom,cTo,_cArc.cx,_cArc.cy,_cArc.r,_cArc.a0,_cArc.sweep,srcLineI,'C');
+        _cGeom.open=_cArc.open;
       } else pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:'Circle center undefined \u2014 C block rejected'});
       if(_cGeom){
         if(finishArcBlock(i,_cGeom,_cGeom.to,'C',_mCodesC,_callCycleC,_cFeedState,srcLineI)) break;
@@ -4742,6 +5040,10 @@ function parseProgramBounded(code){
       var pa=_lpCore.match(/(?:^|\s)PA([+-]?\d+\.?\d*)/);
       var ipa=_lpCore.match(/(?:^|\s)IPA([+-]?\d+\.?\d*)/);
       var fm=_lpCore.match(/\bF\+?(\d+\.?\d*)/); if(fm) feed=parseFloat(fm[1]);
+      if(pole.plane!=='X/Y'){
+        if(runUprightMove(i,'LP',_lpCore,_mCodesLP,_callCycleLP,_lpFeedState,srcLineI)) break;
+        continue;
+      }
       var _priorRcLP=rcState;
       if(ccx===null||ccy===null) pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:'Polar origin undefined \u2014 LP block rejected'});
       if((pr||pa||ipa) && ccx!==null && ccy!==null){
@@ -4785,6 +5087,10 @@ function parseProgramBounded(code){
       var cpz=_cpCore.match(/(?:^|\s)Z([+-]?\d+\.?\d*)/);
       var fm2=_cpCore.match(/\bF\+?(\d+\.?\d*)/); if(fm2) feed=parseFloat(fm2[1]);
       var dr2=_cpCore.indexOf('DR-')>=0 ? -1 : 1;
+      if(pole.plane!=='X/Y'){
+        if(runUprightMove(i,'CP',_cpCore,_mCodesCP,_callCycleCP,_cpFeedState,srcLineI)) break;
+        continue;
+      }
       if(ccx===null||ccy===null) pushParseProblem(parseProblems,{line:srcLineI,sev:'err',msg:'Polar origin undefined \u2014 CP block rejected'});
       if(/\bRL\b/.test(_cpCore)) rcState='RL'; else if(/\bRR\b/.test(_cpCore)) rcState='RR'; else if(/(?:^|\s)R0(?=\s|$)/.test(_cpCore)) rcState='R0'; // token match — 'R0.5' (CR radius) must NOT cancel compensation
       if(ccx!==null && ccy!==null){
@@ -4958,6 +5264,8 @@ function parseProgramBounded(code){
     }
   }
 
+  if(inCycleParamBlock&&!openCycle) openCycle=defActiveParams||activeCycle;
+  if(openCycle) closeCycleDefinition();
   if(pendingPattern) runPattern(); // the program ended with the pattern
   // flush remaining pendingMoves
   flushPending();
@@ -5605,9 +5913,9 @@ function slContourFromLabels(lines,label,qVars,pocket){
     } else if(head==='C'){
       if(!cc){ err(li,'C needs a circle center CC'); continue; }
       var end=cartesianArcEnd(u,pos), r0=Math.hypot(pos.x-cc.x,pos.y-cc.y);
-      if(r0<1e-9||Math.abs(r0-Math.hypot(end.x-cc.x,end.y-cc.y))>1e-4){ err(li,'the end point of C is not on the circle around CC'); continue; }
-      var ca0=Math.atan2(pos.y-cc.y,pos.x-cc.x);
-      addArc(end,cc.x,cc.y,r0,ca0,directedArcSweep(ca0,Math.atan2(end.y-cc.y,end.x-cc.x),/DR-/.test(u)?-1:1),li,'C');
+      var ca=onCircle(r0,Math.hypot(end.x-cc.x,end.y-cc.y))?centerArc(pos,end,cc.x,cc.y,/DR-/.test(u)?-1:1):null;
+      if(!ca||ca.open){ err(li,'the end point of C is not on the circle around CC'); continue; }
+      addArc(end,ca.cx,ca.cy,ca.r,ca.a0,ca.sweep,li,'C');
     } else if(head==='CP'){
       if(!cc){ err(li,'CP needs a pole CC'); continue; }
       var dr=/DR-/.test(u)?-1:1, cpa=value(u,'PA'), cipa=value(u,'IPA'), cr0=Math.hypot(pos.x-cc.x,pos.y-cc.y);
@@ -7716,19 +8024,13 @@ function triggerRefine(){
     return {from:{x:sm.from.x,y:sm.from.y,z:sm.from.z},to:{x:sm.to.x,y:sm.to.y,z:sm.to.z},rapid:!!sm.rapid,spindleOn:!!sm.spindleOn,isMseg:!!sm.isMseg,cycleEvent:!!sm.cycleEvent,toolNum:sm.toolNum||1,len:sm.len||0,dlPgm:sm.dlPgm||0};
   });
 
-  // Copy VX.cut — do NOT transfer (keep original intact for voxel mesh)
-  var vxCutCopy = new Uint8Array(VX.cut.buffer.slice(0));
-
   // Try Worker first, fall back to main-thread chunked if blocked (e.g. sandboxed iframe)
   if(_refineWorker){ _refineWorker.terminate(); _refineWorker=null; }
 
   var _refineData = {
     type:'refine', min:min, max:max,
     nx:nx, ny:ny, nz:nz, dx:dx, dy:dy, dz:dz,
-    subArr:subArr, vxCut:vxCutCopy.buffer,
-    vxNx:VX.nx, vxNy:VX.ny, vxNz:VX.nz,
-    vxOx:VX.ox, vxOy:VX.oy, vxOz:VX.oz,
-    vxDx:VX.dx, vxDy:VX.dy, vxDz:VX.dz,
+    subArr:subArr,
     blkCyl:prog.blkCyl||null, tools:toolsMap, palette:TOOL_CUT_COLORS.length
   };
 

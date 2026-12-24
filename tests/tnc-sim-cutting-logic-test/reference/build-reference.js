@@ -97,6 +97,8 @@ function expectedFloor(witness, offset) {
   return witness.tipZ + Math.max(0, distance - startRadius) / tangent;
 }
 
+const TOOL_BODY_COLLISION = 254;
+
 function buildAllowedZones() {
   const witnessById = new Map(SPEC.witnesses.map((witness) => [witness.id, witness]));
   const zones = EXPECTED_VOXEL.zones.map((zone) => {
@@ -113,7 +115,11 @@ function buildAllowedZones() {
     }
     const validAxis = (axis) => Array.isArray(axis) && axis.length === 2 && axis.every(Number.isFinite) && axis[0] <= axis[1];
     if (!bounds || !validAxis(bounds.x) || !validAxis(bounds.y)) throw new Error(`Zone ${zone.id} has invalid XY bounds`);
-    return { id: zone.id, tool: zone.tool, bounds };
+    // Above the cutting edges the shank or holder touches the stock: the simulator
+    // marks those cells with the collision code instead of the tool number.
+    const lcuts = TOOL_MAP.get(zone.tool)?.LCUTS;
+    const bodyZ = lcuts > 0 && Number.isFinite(witness.tipZ) ? witness.tipZ + lcuts : Infinity;
+    return { id: zone.id, tool: zone.tool, bounds, bodyZ };
   });
   const zoneIds = new Set(zones.map((zone) => zone.id));
   if (zoneIds.size !== zones.length) throw new Error('expected-voxel contains duplicate zone IDs');
@@ -153,7 +159,7 @@ function scanUnexpectedCuts(vx, allowedZones, sampleLimit = 20) {
           aggregate.maxZ = Math.max(aggregate.maxZ, z);
           unexpectedByTool[tool] = aggregate;
           if (unexpectedSamples.length < sampleLimit) unexpectedSamples.push({ x, y, z, tool });
-        } else if (tool !== 255 && !matchingZones.some((zone) => zone.tool === tool)) {
+        } else if (tool === TOOL_BODY_COLLISION ? !matchingZones.some((zone) => z > zone.bodyZ - vx.dz) : tool !== 255 && !matchingZones.some((zone) => zone.tool === tool)) {
           wrongToolCount += 1;
           if (wrongToolSamples.length < sampleLimit) wrongToolSamples.push({ x, y, z, tool, zones: matchingZones.map((zone) => zone.id) });
         }

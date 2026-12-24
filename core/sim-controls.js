@@ -293,9 +293,10 @@ function updateSimInfoPanel(){
     if(label !== null && label !== undefined) html += row('LBL', esc(String(label).replace(/"/g, '')));
     if(sm && sm.cycleType > 0) html += row('CYCL', '<span title="CYCL ' + sm.cycleType + '">' + sm.cycleType + '</span>');
     var cc = (sm && sm.cc) ? sm.cc : null;
-    if(cc && typeof cc.x === 'number' && typeof cc.y === 'number' && /^(?:CC?|I?CP|LP)(?= )/i.test(blockText)){
+    if(cc && /^(?:CC?|I?CP|LP)(?= )/i.test(blockText)){
       var fmtCC = function(v){ return (Math.round(v * 1000) / 1000).toString(); };
-      html += row('CC', 'X' + fmtCC(cc.x) + ' Y' + fmtCC(cc.y));
+      var ccText = ['x', 'y', 'z'].filter(function(a){ return typeof cc[a] === 'number'; }).map(function(a){ return a.toUpperCase() + fmtCC(cc[a]); }).join(' ');
+      if(ccText) html += row('CC', ccText);
     }
 
     if(qKeys.length){

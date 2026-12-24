@@ -55,7 +55,7 @@ function refine(c){
  const start=read('core/parser-engine.js').match(/function triggerRefine\(\)\{[\s\S]*?\n\}/)[0];
  vm.runInContext(start,c);c.triggerRefine();
  assert.ok(data,'triggerRefine posts a job');
- data=structuredClone(data);data.vxCut=new ArrayBuffer(data.vxCut.byteLength); // no colors inherited from live
+ data=structuredClone(data);assert.ok(!('vxCut' in data)); // N-22: no colors inherited from live
  const out={};
  const w=vm.createContext({console,self:{postMessage(m){if(m.type==='done')out.done=m;},capture(g,k){out.grid=Uint8Array.from(g);out.cut=Uint8Array.from(k);}}});
  vm.runInContext(observed,w);w.self.onmessage({data});

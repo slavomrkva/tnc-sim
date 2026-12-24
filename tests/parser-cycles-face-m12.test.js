@@ -285,8 +285,8 @@ const path2 = segments => segments.map(s => [+s.to.x.toFixed(4), +s.to.y.toFixed
   assert.match(H.makeContext().facePlan(Object.assign({type: 233}, P233, {Q389: 4, Q349: -2}), {x: -40, y: -30, z: 90}, 5, {}).error,
     /not possible with helical machining/, 'facePlan: limits with Q389=4');
   bad(233, {Q338: undefined}, /missing required parameter Q338/, 'Q338 missing');
-  // An unknown parameter is a validator error (Run stays blocked), as in every cycle.
-  assert.deepStrictEqual(run(start() + def(232, {Q203: 0}) + call()).checks.map(p => p.msg), ['CYCL 232: Q203 is not supported by this simulated cycle']);
+  // A2-2: another Q behind the last parameter is an assignment, reported as in every cycle.
+  assert.deepStrictEqual(run(start() + def(232, {Q203: 0}) + call()).checks.map(p => p.msg), ['Q203 is no parameter of this cycle \u2014 read as an assignment behind the CYCL DEF 232 definition']);
   // A rejected FMAX or AUTO is reported at its own row (as in every cycle).
   rejects(start() + def(233, {Q207: 'FMAX'}) + call(), 'Q207=FMAX ;TEXT', /FMAX is not supported/, 'FMAX in Q207');
   rejects(start() + def(233, {Q202: 'FAUTO'}) + call(), 'Q202=FAUTO ;TEXT', /AUTO is not supported/, 'FAUTO in Q202');
