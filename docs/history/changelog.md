@@ -1475,6 +1475,10 @@ History through v0.845 is preserved in
   after the definition counts. `M99` may stand alone in a block.
 - `LP IPR` (incremental polar radius, Klartext p. 91) works in every plane, in contour
   subprograms and with the I key; `lpRadius()` is the one place that reads PR and IPR.
+- Timeline or Reset during the tool change animation: `_cancelActiveATC()` draws the
+  current tool when the animation ends before its swap, and `resetState()` uses it too.
+  Before, T5 kept the shape and colour of the previous tool (N-37), and Reset left
+  the waiting tool in the scene.
 - Arcs: the end point of `C` may lie up to 0.016 mm off the circle. `readPole()` and
   `readUprightMove()` give `CC`, `C`, `CP` and `LP` the planes Z/X and Y/Z, without
   helix and RL/RR.

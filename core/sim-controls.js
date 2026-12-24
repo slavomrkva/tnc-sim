@@ -362,12 +362,16 @@ function _pauseAtBreakpoint(sm){
   if(typeof VX !== 'undefined' && VX && VX.dirty && typeof vxRebuildMesh === 'function') vxRebuildMesh();
 }
 
+// Ends a tool change that is still moving. currentToolNum is the new tool from the
+// start, but the mesh follows only halfway through, so it has to be drawn here.
 function _cancelActiveATC(){
   if(typeof atcAnim !== 'undefined' && atcAnim){
+    var swapped = atcAnim.swapped;
     if(atcAnim.inGroup && typeof scene !== 'undefined' && scene){
       scene.remove(atcAnim.inGroup);
     }
     atcAnim = null;
+    if(!swapped && typeof toolGroup !== 'undefined' && toolGroup && typeof buildToolMesh === 'function') buildToolMesh();
   }
 }
 

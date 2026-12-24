@@ -454,4 +454,59 @@ for (const [label, end] of [
   }
 }
 
+// ── 7. Timeline or Reset while the tool change is still moving (N-37) ──
+// The number is the new tool at once, the drawn tool follows halfway through the
+// animation. Ending the animation early must not leave the old tool on screen.
+{
+  const make = () => {
+    const h = makeHarness([
+      'BEGIN PGM ATC MM', 'BLK FORM 0.1 Z X+0 Y+0 Z-20', 'BLK FORM 0.2 X+100 Y+100 Z+0',
+      'TOOL CALL 1 Z S3000 F400', 'L X+10 Y+50 Z+5 R0 FMAX M3', 'L X+20',
+      'TOOL CALL 5 Z S3000 F400', 'L X+30 Y+50 Z+5 R0 FMAX M3', 'L X+40', 'L X+50',
+      'TOOL CALL 1 Z S3000 F400', 'L X+60 Y+50 Z+5 R0 FMAX M3', 'L X+70',
+      'END PGM ATC MM'
+    ].join('\n'));
+    h.prepare();
+    h.inScene = new Set();
+    h.THREE_OK = true;
+    h.scene = { add: g => h.inScene.add(g), remove: g => h.inScene.delete(g) };
+    h.toolGroup = { position: { set() {} } };
+    h.buildToolMesh = () => { h.drawnTool = h.currentToolNum; };
+    h.startATC = (from, to) => {
+      const inGroup = { tool: to };
+      h.scene.add(inGroup);
+      h.atcAnim = { t: 0, toT: to, inGroup };
+    };
+    h.buildToolMesh();
+    return h;
+  };
+  // Plays up to the n-th tool change and stops inside its animation.
+  const playIntoChange = (h, n) => {
+    for (; n > 0; n--) {
+      if (h.atcAnim) { h._cancelActiveATC(); h.buildToolMesh(); }
+      while (!h.atcAnim) { h.commitSeg(h.sub[h.subIndex]); h.subIndex++; }
+    }
+  };
+  const lastBlockOf = (h, tool) => h.sub.filter(s => s.toolNum === tool).pop().blockIndex;
+
+  let h = make();
+  playIntoChange(h, 1);
+  assert.deepStrictEqual([h.currentToolNum, h.drawnTool], [5, 1], 'the change to T5 is still moving');
+  h.seekToBlock(lastBlockOf(h, 5));
+  assert.deepStrictEqual([h.currentToolNum, h.drawnTool], [5, 5], 'seek during the change draws the new tool');
+  assert.strictEqual(h.inScene.size, 0, 'seek removes the waiting tool');
+
+  // The first tool is the target of the change, so its number is already right.
+  for (const [label, rewind] of [['Reset', x => x.onReset()], ['timeline to the start', x => x.seekToBlock(0)]]) {
+    h = make();
+    h.draw2dFull = () => {};
+    playIntoChange(h, 2);
+    assert.deepStrictEqual([h.currentToolNum, h.drawnTool], [1, 5], `${label}: the change back to T1 is still moving`);
+    rewind(h);
+    assert.deepStrictEqual([h.currentToolNum, h.drawnTool], [1, 1], `${label} draws the first tool`);
+    assert.strictEqual(h.atcAnim, null, `${label} ends the change`);
+    assert.strictEqual(h.inScene.size, 0, `${label} removes the waiting tool`);
+  }
+}
+
 console.log('sim-scrubber-qwatch-m2: seek, scrubber, breakpoints, Run-to-Cursor, vc/fz, and Q-Watch passed');

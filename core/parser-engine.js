@@ -8436,6 +8436,7 @@ function triggerRefine(){
 
 function resetState(){
   cancelRefine();
+  if(typeof _cancelActiveATC==='function') _cancelActiveATC(); // before placeTool(), which waits for the change
   window._collisionActive=false;
   var statusEl=document.getElementById('statusMsg');
   if(statusEl){ statusEl.style.color=''; statusEl.style.fontWeight=''; }
