@@ -3463,7 +3463,6 @@ function parseProgramBounded(code){
 
         // Drill down to next peck depth
         pushSeg({x:cx2, y:cy2a, z:targetZ}, false, srcLine, rc);
-        if(dwellDepth > 0) pushCycleEvent('dwell', dwellDepth, srcLine, rc, 'depth');
         pecked = nextPeck;
 
         if(pecked < Math.abs(depth) - 1e-6){
@@ -3477,6 +3476,7 @@ function parseProgramBounded(code){
           feed = pFeed;
         }
       }
+      if(dwellDepth > 0) pushCycleEvent('dwell', dwellDepth, srcLine, rc, 'depth');
 
       // 3. Retract to safeZ (rapid)
       feed = 9999;
@@ -3591,7 +3591,7 @@ function parseProgramBounded(code){
           var ringStep = zStep;
           var radialWidthForAngle = effR-cornerR208;
           if(maxPlungeAngle > 0 && maxPlungeAngle < 90){
-            var plungeRadius = curR * radialWidthForAngle / effR;
+            var plungeRadius = radialWidthForAngle > _tol ? curR * radialWidthForAngle / effR : curR;
             var angleStep = 2*Math.PI*plungeRadius*Math.tan(maxPlungeAngle*Math.PI/180);
             if(angleStep > 0) ringStep = Math.min(ringStep, angleStep);
           }
@@ -4246,8 +4246,10 @@ function parseProgramBounded(code){
       }
     }
     if(work.side&&roughDepth>EPS){
-      // First the walls, down to the allowance for floor (Q338 = infeed).
-      var distance=Math.min(side+levels.clearance,endV), walls=depthSteps(roughDepth,cy.Q338||roughDepth);
+      // First the walls, down to the allowance for floor (Q338 = infeed, capped at LCUTS).
+      var sideStep=cy.Q338||roughDepth;
+      if(tool&&tool.LCUTS>0) sideStep=Math.min(sideStep,tool.LCUTS);
+      var distance=Math.min(side+levels.clearance,endV), walls=depthSteps(roughDepth,sideStep);
       if(pos.z<above(walls[0])) rapidZ(above(walls[0]));
       rapidXY(-endU+distance,0);
       rapidZ(above(walls[0]));
@@ -4392,8 +4394,10 @@ function parseProgramBounded(code){
       }
     }
     if(work.side&&roughDepth>EPS){
-      // The side down to the allowance for floor, Q338 per infeed (pp. 209, 215).
-      var walls=depthSteps(roughDepth,cy.Q338||roughDepth), lap=studLap(finished,effR,arcSteps,g.feature,ccw);
+      // The side down to the allowance for floor, Q338 per infeed (pp. 209, 215), capped at LCUTS.
+      var sideStep=cy.Q338||roughDepth;
+      if(tool&&tool.LCUTS>0) sideStep=Math.min(sideStep,tool.LCUTS);
+      var walls=depthSteps(roughDepth,sideStep), lap=studLap(finished,effR,arcSteps,g.feature,ccw);
       checkBudget(walls.length*(lapPoints+40),srcLine);
       rapidXY(finishStart);
       rapidZ(above(walls[0]));
@@ -4563,6 +4567,39 @@ function parseProgramBounded(code){
   function changeCycleParameter(name,value){
     if(pendingMoves.some(function(mv){ return mv.m99; })) flushPending(); // these calls came before it
     [activeCycle,trainDef,contourData].forEach(function(cy){ if(hasCycleParameter(cy,name)) cy[name]=value; });
+  }
+
+  function setInlineCycleQ(targetCycle,qNum,expr,lineIdx){
+    var qName='Q'+qNum, kw=String(expr||'').trim().toUpperCase();
+    if(kw==='AUTO'||kw==='FAUTO'){
+      if(cycleAutoFeedParameter(targetCycle.type,qName)) targetCycle[qName]='FAUTO';
+      else {
+        targetCycle[qName]=NaN;
+        pushParseProblem(parseProblems,{line:lineIdx,sev:'err',msg:qName+': AUTO is not supported for this cycle parameter'});
+      }
+      return;
+    }
+    if(kw==='FMAX'){
+      targetCycle[qName]=cycleRapidValue(targetCycle.type,qName);
+      return;
+    }
+    var qCheck=inspectQExpr(expr,qVars);
+    if(!qCheck.ok){
+      pushParseProblem(parseProblems,{line:lineIdx,sev:'err',msg:qCheck.msg});
+      targetCycle[qName]=NaN;
+      return;
+    }
+    targetCycle[qName]=evalQExpr(expr,qVars);
+  }
+
+  function applyInlineCycleQ(targetCycle,text,lineIdx){
+    if(/\bQ\d+\s*=/.test(text)){
+      var re=/\bQ0*(\d+)\s*=\s*(.*?)(?=\s+Q\d+\s*=|$)/ig, m;
+      while((m=re.exec(text))) setInlineCycleQ(targetCycle,parseInt(m[1],10),m[2],lineIdx);
+    } else {
+      var spRe=/\bQ0*(\d+)\s+([+-]?\d+\.?\d*|AUTO|FAUTO|FMAX)\b/ig, sm;
+      while((sm=spRe.exec(text))) setInlineCycleQ(targetCycle,parseInt(sm[1],10),sm[2],lineIdx);
+    }
   }
 
   function flushPending(){
@@ -4898,48 +4935,42 @@ function parseProgramBounded(code){
     else if(line.indexOf('CYCL DEF 200')===0){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
       modalCycleCall=false; // a new CYCL DEF cancels modal M89
-      var qm={}; var qr=line.match(/Q(\d+)\s*=?\s*([+-]?\d+\.?\d*)/g);
-      if(qr) qr.forEach(function(q){ var m=q.match(/Q(\d+)\s*=?\s*([+-]?\d+\.?\d*)/); if(m) qm[m[1]]=pFloat(m[2]); });
-      activeCycle={type:200, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-20), Q206:+(qm[206]!==undefined?qm[206]:150), Q202:+(qm[202]!==undefined?qm[202]:0), Q210:+(qm[210]!==undefined?qm[210]:0), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50), Q211:+(qm[211]!==undefined?qm[211]:0), Q395:+(qm[395]!==undefined?qm[395]:0)};
+      activeCycle={type:200, Q200:2, Q201:-20, Q206:150, Q202:0, Q210:0, Q203:0, Q204:50, Q211:0, Q395:0};
+      applyInlineCycleQ(activeCycle,line,srcLineI);
       _metaCycleType = 200;
     }
     else if(line.indexOf('CYCL DEF 201')===0){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
       modalCycleCall=false;
-      var qm={}; var qr=line.match(/Q(\d+)\s*=?\s*([+-]?\d+\.?\d*)/g);
-      if(qr) qr.forEach(function(q){ var m=q.match(/Q(\d+)\s*=?\s*([+-]?\d+\.?\d*)/); if(m) qm[m[1]]=pFloat(m[2]); });
       // Zero is a valid Q value (NOTES rule #2): keep an explicit 0 for depth,
       // clearances and feeds instead of folding it into a default.
-      activeCycle={type:201, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-10), Q206:+(qm[206]!==undefined?qm[206]:80), Q211:+(qm[211]!==undefined?qm[211]:0), Q208:/Q208\s*=?\s*F?MAX/.test(line)?'FMAX':/Q208\s*=?\s*F?AUTO/.test(line)?'FAUTO':+(qm[208]!==undefined?qm[208]:0), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50)};
+      activeCycle={type:201, Q200:2, Q201:-10, Q206:80, Q211:0, Q208:0, Q203:0, Q204:50};
+      applyInlineCycleQ(activeCycle,line,srcLineI);
       _metaCycleType = 201;
     }
     else if(line.indexOf('CYCL DEF 209')===0){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
       modalCycleCall=false;
-      var qm={}; var qr=line.match(/Q(\d+)\s*=?\s*([+-]?\d+\.?\d*)/g);
-      if(qr) qr.forEach(function(q){ var m=q.match(/Q(\d+)\s*=?\s*([+-]?\d+\.?\d*)/); if(m) qm[m[1]]=pFloat(m[2]); });
       // Q256/Q257 defaults MUST use !==undefined (not ||): an explicit 0 is
       // meaningful and falsy — Q256=0 means full retract out of the hole, and
-      // Q257=0 means a single pass (no chip breaking). `qm||default` would drop
-      // both back to their defaults. See NOTES rule #2. (Cycle 200 already does this.)
-      activeCycle={type:209, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-10), Q239:+(qm[239]!==undefined?qm[239]:1.25), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50), Q257:+(qm[257]!==undefined?qm[257]:5), Q256:+(qm[256]!==undefined?qm[256]:0.2), Q336:+(qm[336]!==undefined?qm[336]:0), Q403:+(qm[403]!==undefined?qm[403]:1)};
+      // Q257=0 means a single pass (no chip breaking). See NOTES rule #2.
+      activeCycle={type:209, Q200:2, Q201:-10, Q239:1.25, Q203:0, Q204:50, Q257:5, Q256:0.2, Q336:0, Q403:1};
+      applyInlineCycleQ(activeCycle,line,srcLineI);
       _metaCycleType = 209;
     }
     else if(line.indexOf('CYCL DEF 208')===0){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
       modalCycleCall=false;
-      // parse Q params
-      var qm={}; var qr=line.match(/Q(\d+)\s*=?\s*([+-]?\d+\.?\d*)/g);
-      if(qr) qr.forEach(function(q){ var m=q.match(/Q(\d+)\s*=?\s*([+-]?\d+\.?\d*)/); if(m) qm[m[1]]=pFloat(m[2]); });
       // Zero is a valid Q value (NOTES rule #2): an explicit Q201=0 must stay 0
       // (no cut), and Q334=0 keeps its documented single-revolution meaning.
-      activeCycle={type:208, Q200:+(qm[200]!==undefined?qm[200]:2), Q201:+(qm[201]!==undefined?qm[201]:-10), Q206:+(qm[206]!==undefined?qm[206]:150), Q203:+(qm[203]!==undefined?qm[203]:0), Q204:+(qm[204]!==undefined?qm[204]:50), Q334:+(qm[334]!==undefined?qm[334]:0), Q335:+(qm[335]!==undefined?qm[335]:10), Q342:+(qm[342]!==undefined?qm[342]:0), Q351:+(qm[351]!==undefined?qm[351]:1), Q370:+(qm[370]!==undefined?qm[370]:0)};
+      activeCycle={type:208, Q200:2, Q201:-10, Q206:150, Q203:0, Q204:50, Q334:0, Q335:10, Q342:0, Q351:1, Q370:0};
+      applyInlineCycleQ(activeCycle,line,srcLineI);
       _metaCycleType = 208;
     }
     else if(/^CYCL DEF (?:20|21|22|23|24|25|203|205|206|207|220|221|232|233|240|251|252|253|256|257|270)\b/.test(line)){
       flushPending(); // execute any pending M99 with the CURRENT cycle before replacing it
       var _newCycle={type:parseInt(line.slice(9),10), line:srcLineI, originLine:_metaOriginLine};
-      (line.match(/Q\d+\s*=\s*[+-]?\d+\.?\d*/g)||[]).forEach(function(q){ var m=q.match(/^Q0*(\d+)\s*=\s*(.+)/); _newCycle['Q'+m[1]]=pFloat(m[2]); });
+      applyInlineCycleQ(_newCycle,line,srcLineI);
       // A pattern is no new machining cycle: the active one and M89 stay.
       if(_newCycle.type===220||_newCycle.type===221) defActiveParams=pendingPattern=_newCycle;
       else if(_newCycle.type===270) defActiveParams=trainDef=_newCycle; // data for Cycle 25, no machining cycle

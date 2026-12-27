@@ -107,6 +107,12 @@
     opening of links (deep links for `https://tncsim.org/#p=...`) yet.
     Touches every shared module of the editor, parser and both views;
     `REFINE_WORKER_CODE` changed too, and `index.html`, `web/styles.css` and `web/i18n.js` hold the new controls.
+  - *v1.017:* C70 audit fixes (`parser-engine`, `editor-core`, `import-compat`):
+    Cycle 200 `Q211` once at bottom, Cycles 251–253 and 256–257 side-finishing
+    `Q338` capped at `LCUTS`, Cycle 208 ball-nose `ANGLE` with `Q370 > 0`,
+    inline `CYCL DEF` `FAUTO`/`FMAX`/Q-expressions, guided feed `AUTO`/`FAUTO`,
+    `analyzeProgramRows` `Q... AUTO`/`QS` continuation and `adaptCycleRows`
+    optional-Q notes.
   - Port block by block: `editor-core`, `field-editing`, `parser-engine`,
     `program-autosave`, `bug-report` and `theme-toast` also differ on purpose or
     carry Android-only code. The CI oracle compares cutting results only, so green CI does not mean

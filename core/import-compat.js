@@ -316,12 +316,19 @@ function adaptProgram(source){
     // A parameter of the cycle that this definition does not have yet.
     function open(at){ var q = rows[at].u.match(number); return !!q && !!spec.allowed['Q' + q[1]] && !seen['Q' + q[1]]; }
     var joined = goesOn(line), byTilde = joined, ended = false;
+    function allRequiredSeen(){ return !spec.required.some(function(q){ return !seen[q]; }); }
+    function standaloneAfterComplete(at){
+      if(!allRequiredSeen()) return false;
+      if(/^\s*\d+\s+Q/i.test(rows[at].code)) return true;
+      return at > line + 1 && /^\s+Q/i.test(rows[at - 1].code) && !/^\s*\d+\s+/.test(rows[at - 1].code) && /^Q[LR]?\d+\s+=\s+/i.test(rows[at].code);
+    }
     (rows[line].u.match(/Q\d+(?=\s*=)/g) || []).forEach(see);
     clean(line);
     for(k = line + 1; k < rows.length && number.test(rows[k].u); k++){
       if(/^QS/.test(rows[k].u)){ joined = goesOn(k); continue; } // tool name, see below
       if(!ended && !joined){
-        if(byTilde) ended = !open(k) || !spec.required.some(function(q){ return !seen[q]; });
+        if(byTilde) ended = !open(k) || allRequiredSeen();
+        else if(standaloneAfterComplete(k)) ended = true;
         else for(var n = k, more = false; !more; n++){
           if(n >= rows.length || !number.test(rows[n].u)){ ended = true; break; }
           more = open(n);
@@ -330,7 +337,7 @@ function adaptProgram(source){
       joined = goesOn(k);
       var assigned = ended && rows[k].u.match(/^Q([LR]?\d+)\s*=/);
       if(assigned && +assigned[1] >= 200 && +assigned[1] < 1200) // the numbers of the cycles: probably a slip
-        note(k, 'Q' + assigned[1] + (spec.allowed['Q' + assigned[1]] ? ' is given again' : ' is no parameter of this cycle') +
+        note(k, 'Q' + assigned[1] + (seen['Q' + assigned[1]] ? ' is given again' : spec.allowed['Q' + assigned[1]] ? ' follows a row without "~"' : ' is no parameter of this cycle') +
           ' \u2014 read as an assignment behind the ' + rows[line].u.match(/^CYCL DEF \d+/)[0] + ' definition', true);
       if(assigned) put(k, 'FN 0: ' + rows[k].code.replace(/\s*~\s*$/, '').trim());
       else { see(rows[k].u.match(/^Q\d+/)); clean(k); }

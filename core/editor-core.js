@@ -337,7 +337,7 @@ function _liveEditClear(){
 function analyzeProgramRows(lines){
   var rows=[], blocks=[], blockCount=0;
   var prevEndsWithTilde=false;
-  var qLineRe=/^Q\d+\s*(?:=|\s+(?:FAUTO|FMAX))/i;
+  var qLineRe=/^(?:Q\d+\s*(?:=|\s+(?:AUTO|FAUTO|FMAX)(?=\s|;|$))|QS(?:13|18|438)\s*=)/i;
   var subBlockRe=/^CYCL\s+DEF\s+(\d+)\.(\d+)(?=\s|;|$)/i;
 
   for(var i=0;i<lines.length;i++){
@@ -750,7 +750,7 @@ function _pathFieldRequiresSignedRadius(f){
 function tokenFor(f){
   if(f.type==='dr') return 'DR'+f.val;
   if(f.type==='tool') return String(f.val||1);
-  if(f.type==='feed'){ if(f.val===null || f.val==='') return ''; var fv=f.val.toUpperCase(); return (fv==='MAX'||fv==='FMAX'||fv==='9999')?'FMAX':'F'+f.val; }
+  if(f.type==='feed'){ if(f.val===null || f.val==='') return ''; var fv=f.val.toUpperCase(); return (fv==='MAX'||fv==='FMAX'||fv==='9999')?'FMAX':(fv==='AUTO'||fv==='FAUTO')?'FAUTO':(fv.charAt(0)==='F'?'':'F')+f.val; }
   if(f.p==='REP'){ if(f.val===null || f.val==='') return ''; return 'REP '+f.val; }
   if(f.type==='mval'){
     if(f.val===null || f.val==='') return '';
@@ -775,7 +775,7 @@ function sanitizeVal(v,type){
   v = String(v).replace(/q/g,'Q'); // normalize q → Q
   if(type==='coord'){ v = v.replace(/[^0-9.,+\-Q]/g,''); return v.replace(/,/g, '.'); }
   if(type==='num'){ v = v.replace(/[^0-9.,Q+\-]/g,''); return v.replace(/,/g, '.'); }
-  if(type==='feed') return v.toUpperCase().replace(/[^0-9.MAXQ]/g,'');
+  if(type==='feed') return v.toUpperCase().replace(/[^0-9.FMAXQUTO]/g,'');
   return v;
 }
 

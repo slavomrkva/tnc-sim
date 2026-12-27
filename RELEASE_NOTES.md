@@ -10,6 +10,20 @@ in `NOTES.md`; this file is the short, human-readable history.
 
 ---
 
+## v1.017 — cycle fidelity and guided editor fixes
+- Cycle 200 now dwells for `Q211` once at the final hole depth instead of on
+  every intermediate peck.
+- Side finishing (`Q338`) in the pocket cycles (251 to 253) and stud cycles
+  (256 and 257) now limits each infeed to the tool's cutting length `LCUTS`,
+  preventing false shank collisions when `Q338=0`.
+- Cycle 208 now enforces the tool-table plunging angle `ANGLE` for full-radius
+  ball-nose mills when `Q370 > 0`.
+- Single-line `CYCL DEF` blocks now evaluate `FAUTO`, `AUTO`, `FMAX` and Q
+  expressions consistently with multi-line definitions.
+- Typing `AUTO` or `FAUTO` in a guided feed field now writes `FAUTO` cleanly,
+  and `Q... AUTO` or `QS13`/`QS18`/`QS438` rows stay grouped with their cycle
+  block in the editor.
+
 ## v1.016 — pocket and pattern cycles, transformations, timeline
 - New cycles: rectangular pocket (251), circular pocket (252), slot (253) and
   point patterns on a circle (220) or in rows (221). They are in the cycle

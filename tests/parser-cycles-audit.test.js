@@ -193,7 +193,7 @@ for(const [tcall, effR] of [
   const code = H.program(`TOOL CALL 4 Z S2000 F150\nM3\nL X+0 Y+0 Z+30 R0\nCYCL DEF 200\n Q200=+2\n Q201=-10\n Q206=+120\n Q202=+4\n Q210=+1.5\n Q203=+0\n Q204=+30\n Q211=+0.5\nCYCL CALL`);
   const res = H.parse(code), ss = H.cycleSegments(res, code);
   const dwell = ss.filter(s => s.cycleEvent==='dwell');
-  assert.strictEqual(dwell.filter(s => s.dwellSeconds===0.5&&s.cyclePhase==='depth').length, 3, 'Cycle 200: Q211 applies after every infeed');
+  assert.strictEqual(dwell.filter(s => s.dwellSeconds===0.5&&s.cyclePhase==='depth').length, 1, 'Cycle 200: Q211 applies once at the final hole depth');
   assert.strictEqual(dwell.filter(s => s.dwellSeconds===1.5&&s.cyclePhase==='top').length, 2, 'Cycle 200: Q210 applies after intermediate top retracts');
   const feedsDown = ss.filter(s => !s.rapid && !s.cycleEvent && s.to.z < s.from.z-1e-6);
   assert.ok(feedsDown.length===3 && feedsDown.every(s => s.feed===120), 'Cycle 200: all drilling infeed moves use Q206');

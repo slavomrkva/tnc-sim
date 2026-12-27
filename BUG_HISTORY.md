@@ -15,6 +15,32 @@ Newest first.
 
 ---
 
+## C70 — Audit fixes for Cycle 200 dwell, pocket/stud side-finishing LCUTS, inline CYCL DEF and guided feed AUTO
+**Repo:** web `tnc-sim` v1.017 (`core/parser-engine.js`, `core/editor-core.js`, `core/import-compat.js`). **Fixed:** 2026-12-27.
+Shared files changed; Android port pending.
+
+### Symptom
+1. `CYCL DEF 200` with pecking (`Q202 < |Q201|`) and bottom dwell (`Q211 > 0`) dwelled after every intermediate peck instead of once at final depth.
+2. Pockets (`251–253`) and studs (`256–257`) with `Q338=0` (or `Q338 > LCUTS`) capped roughing at `LCUTS`, but ran side finishing across the full wall height in one pass, triggering shank-collision warnings and red collision voxels (`254`).
+3. Single-line `CYCL DEF` blocks passed `validateProgram`, while `parseProgram` dropped `FAUTO`/`AUTO`/`FMAX` or truncated arithmetic Q expressions (e.g. `Q201=Q1-4` read only `Q1`).
+4. `CYCL DEF 208` with a full-radius ball-nose cutter (`R2 >= R`) and `Q370 > 0` bypassed `tool.ANGLE`.
+5. Guided feed editing stripped `F, U, T, O` in `sanitizeVal(v, 'feed')`, turning `AUTO`/`FAUTO` into invalid `FA`; `analyzeProgramRows` split non-tilde cycles on `Q206 AUTO` and `QS13`/`QS18`/`QS438` rows; `adaptCycleRows` warned `"is given again"` on an unseen optional Q row after a non-tilde line and hid top-level `Q18 = ...` behind an 8-parameter Cycle 25 from Q-Watch.
+
+### Root cause
+1. `pushCycleEvent('dwell', dwellDepth, ...)` stood inside the `while` peck loop of Cycle 200 instead of after it (unlike `drillCycle` for 203/205).
+2. `millPocket` and `millStud` omitted `Math.min(..., tool.LCUTS)` on `Q338 || roughDepth` (unlike Cycle 233 `sideFinish`).
+3. `parseProgram` still parsed inline `CYCL DEF` parameters with numeric-literal regexes instead of `inspectQExpr`/`evalQExpr` and `cycleAutoFeedParameter`/`cycleRapidValue`.
+4. In Cycle 208 `boreRing`, `effR - cornerR208 == 0` produced `angleStep = 0`, skipping `if (angleStep > 0)`.
+5. `sanitizeVal` allowed only `[^0-9.MAXQ]`; `qLineRe` in `editor-core.js` lacked `AUTO` and `QS(13|18|438)`; `adaptCycleRows` checked `spec.allowed` instead of `seen` in its warning text.
+
+### Fix
+Moved Cycle 200's bottom dwell after the peck loop; capped `millPocket` and `millStud` side-finishing steps at `tool.LCUTS`; unified inline `CYCL DEF` Q parsing in `parseProgram` via `applyInlineCycleQ`; used `curR` when `effR - cornerR208 <= _tol` for Cycle 208 `ANGLE`; allowed `F, U, T, O` in `sanitizeVal` and `AUTO`/`FAUTO` in `tokenFor`; aligned `qLineRe` with `CYCLE_Q_ROW` and `QS13/18/438`; refined `adaptCycleRows` warning wording and standalone assignment boundary after a completed non-tilde cycle.
+
+### Verification
+`tests/audit-fixes-v1017.test.js` (fails on v1.016 for each of F1–F7) and updated `tests/parser-cycles-audit.test.js` Cycle 200 `Q211` expectation to match TNC 640 Machining Cycles p. 78. All 89 Node test files pass.
+
+---
+
 ## C69 — Cut walls and floors stayed in the stock color during the run
 **Repo:** web `tnc-sim` v1.016 (`core/voxel-cutting.js`). **Fixed:** 2026-12-20.
 The shared file has the same code in Android; port pending.

@@ -1505,3 +1505,25 @@ History through v0.845 is preserved in
   the editor and the tool table; `tests/i18n-de.test.js` finds missing and unused texts.
   Messages of the check and the status bar stay in English.
 - Ten new regression files; all 88 Node test files pass.
+
+## v1.017 — 2026-12-27 — cycle fidelity, inline cycle parsing and guided editor fixes
+
+- Cycle 200 (`core/parser-engine.js`): `Q211` now dwells once after reaching the
+  final hole depth instead of inside the `Q202` peck loop (TNC 640 Machining
+  Cycles p. 78, matching `drillCycle()` for 203 and 205).
+- Cycles 251 to 253 and 256, 257 (`millPocket()`, `millStud()`): side-finishing
+  infeeds (`Q338`, including `Q338=0`) are capped at `tool.LCUTS`, matching
+  roughing and Cycle 233 `sideFinish()` so walls deeper than `LCUTS` no longer
+  trigger false shank collisions (`254`).
+- Cycle 208 (`boreRing()`): when `R2 + DR2 >= effR` and `Q370 > 0`, `ANGLE` now
+  limits the helical descent along `curR` instead of falling through `angleStep = 0`.
+- Inline `CYCL DEF` rows in `parseProgram()` now share `applyInlineCycleQ()` for
+  `FAUTO`, `AUTO`, `FMAX` and Q expressions, matching `validateProgram()`.
+- Editor and import (`core/editor-core.js`, `core/import-compat.js`):
+  `sanitizeVal(v, 'feed')` and `tokenFor()` preserve `AUTO`/`FAUTO`;
+  `analyzeProgramRows()` keeps `Q... AUTO` and `QS13`/`QS18`/`QS438` rows inside
+  non-tilde `CYCL DEF` blocks; `adaptCycleRows()` distinguishes unseen optional
+  parameters after a row without `~` from repeated ones and keeps top-level
+  `Q18 = ...` behind a completed non-tilde Cycle 25 in Q-Watch (`C70`).
+- New `tests/audit-fixes-v1017.test.js`; all 89 Node test files pass. Cache
+  v140. Android port pending.

@@ -407,7 +407,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     assert.match(html, /id="shareBtn"[^>]*onclick="shareProgram\(\)"[^>]*data-help="share"[^>]*data-i18n="panel.share"[^>]*hidden>Share</);
     assert.ok(html.indexOf('web/share-link.js') > 0 && html.indexOf('web/share-link.js') < html.indexOf('web/app.js'), 'share-link.js loads before app.js');
     assert.ok(sw.includes("'/web/share-link.js'"), 'precached');
-    assert.match(sw, /CACHE_VERSION = 'v139'/);
+    assert.match(sw, /CACHE_VERSION = 'v140'/);
     assert.match(appSrc, /initProgramAutosave\(\);[\s\S]{0,400}initShareLink\(\)/, 'link handled after the autosave restore');
     assert.match(appSrc, /HELP_MAP = \{[\s\S]*'share':\s*\{title:'Share'/);
     assert.match(appSrc, /'share':\s*\{title:'Teilen'/);
