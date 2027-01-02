@@ -1257,7 +1257,7 @@ var LESSONS_DE = {
       { code:'CYCL DEF 208 … Q342=+..', text:'Bohrung größer als der Senker: den Rand umfräsen. <code>Q342</code> ist der Durchmesser der vorhandenen Bohrung.' },
       { code:'L X.. Y.. RL', text:'Konturkante: die Kontur noch einmal mit Radiuskorrektur abfahren, 1 mm unter der Oberkante.' }
     ],
-    example:'TOOL CALL 5 Z S15000 F500 DL-2 DR+2\nL X-10 Y+20 Z-1 FMAX R0\nL X+0 RL F500\nL X+60\nL X+70 R0',
+    example:'TOOL CALL 5 Z S15000 F500 DL-2 DR+2\nM3\nL X-10 Y+20 Z-1 FMAX R0\nL X+0 RL F500\nL X+60\nL X+70 R0',
     rules:[
       'Ein positiver Deltawert ist ein Aufmaß, ein negativer ein Untermaß.',
       'Deltawerte aus <code>TOOL CALL</code> gelten bis zum nächsten Werkzeugaufruf.',
@@ -1296,17 +1296,19 @@ var LESSONS_DE = {
   ],
   tasks:[
     {
-      prompt:'Entgrate die gebohrte Bohrung mit dem Senker: rufe T5 mit DL-2 DR+2 auf (beliebiger Vorschub/Drehzahl, z. B. S2000 F2000), dann einen Bohrzyklus CYCL DEF 200, der 4 mm ab der Spitze eintaucht \u2014 setze Q203=+2, damit die +2-Oberfläche das DL-2 aufhebt, und CALL LBL 1',
+      prompt:'Entgrate die gebohrte Bohrung mit dem Senker: rufe T5 mit DL-2 DR+2 auf (beliebiger Vorschub/Drehzahl, z. B. S2000 F2000), schalte M3 und M8 ein, dann einen Bohrzyklus CYCL DEF 200, der 4 mm ab der Spitze eintaucht \u2014 setze Q203=+2, damit die +2-Oberfläche das DL-2 aufhebt, und CALL LBL 1',
       hints:[
         'Der 90\u00b0-Senker entgratet durch <b>Eintauchen</b> wie ein Bohrer. Die <code>DL/DR</code>-Deltas verschieben Spitze und Bahn, sodass der Kegel den Rand bei 1 mm trifft.',
-        'Rufe <code>TOOL CALL 5 Z S… F… DL-2 DR+2</code> auf, dann ein <code>CYCL DEF 200</code> mit <code>Q201=-4</code> und <code>Q203=+2</code> (die +2 hebt DL-2 auf), dann <code>CALL LBL 1</code>.',
-        '<code>TOOL CALL 5 Z S2000 F2000 DL-2 DR+2</code><br>ein <code>CYCL DEF 200</code>-Satz mit <code>Q201=-4</code>, <code>Q203=+2</code><br><code>CALL LBL 1</code>'
+        'Rufe <code>TOOL CALL 5 Z S… F… DL-2 DR+2</code> mit <code>M3</code> und <code>M8</code> auf, dann ein <code>CYCL DEF 200</code> mit <code>Q201=-4</code> und <code>Q203=+2</code> (die +2 hebt DL-2 auf), dann <code>CALL LBL 1</code>.',
+        '<code>TOOL CALL 5 Z S2000 F2000 DL-2 DR+2</code><br><code>M3</code><br><code>M8</code><br>ein <code>CYCL DEF 200</code>-Satz mit <code>Q201=-4</code>, <code>Q203=+2</code><br><code>CALL LBL 1</code>'
       ],
       checks:[
         {label:'T5 mit DL-2 aufgerufen',
          hint:'TOOL CALL 5 Z S2000 F2000 DL-2 DR+2 \u2014 beliebiger Vorschub/Drehzahl.'},
         {label:'\u2026und DR+2 \u2014 das Paar erzeugt die 1-mm-Fase',
          hint:'Beide Deltas auf demselben TOOL-CALL-Satz.'},
+        {label:'Spindel nach dem Werkzeugwechsel mit M3 wieder eingeschaltet',
+         hint:'TOOL CALL stoppt die Spindel \u2014 schalte sie mit M3 ein, bevor der Zyklus läuft.'},
         {label:'Bohrzyklus 200 nach T5 definiert',
          hint:'Der Senker taucht einfach wie ein Bohrer in die Bohrung.'},
         {label:'Q203=+2 gehört zum Senkerzyklus',
@@ -1324,17 +1326,19 @@ var LESSONS_DE = {
       ]
     },
     {
-      prompt:'Entgrate die gefräste Bohrung (größer als das Werkzeug): rufe T5 mit DL-2 DR+2 auf (beliebiger Vorschub/Drehzahl, z. B. S15000 F500), dann schreibe CYCL DEF 208 für den Kantenbruch \u2014 Q201=-1 für eine 1-mm-Fase und Q342 = der gefräste Bohrungsdurchmesser \u2014 und CALL LBL 1',
+      prompt:'Entgrate die gefräste Bohrung (größer als das Werkzeug): rufe T5 mit DL-2 DR+2 auf (beliebiger Vorschub/Drehzahl, z. B. S15000 F500), schalte M3 und M8 ein, dann schreibe CYCL DEF 208 für den Kantenbruch \u2014 Q201=-1 für eine 1-mm-Fase und Q342 = der gefräste Bohrungsdurchmesser \u2014 und CALL LBL 1',
       hints:[
         'Wenn die Bohrung breiter als das Werkzeug ist, erreicht der Kegel sie durch Eintauchen nicht \u2014 fräse den Rand mit <code>CYCL DEF 208</code> und teile dem Zyklus mit <code>Q342</code> den bestehenden Bohrungsdurchmesser mit.',
-        'Rufe <code>TOOL CALL 5 … DL-2 DR+2</code> auf, dann <code>CYCL DEF 208</code> mit <code>Q201=-1</code> und <code>Q342=+10</code> (der gefräste Durchmesser), dann <code>CALL LBL 1</code>.',
-        '<code>TOOL CALL 5 Z S15000 F500 DL-2 DR+2</code><br>ein <code>CYCL DEF 208</code>-Satz mit <code>Q201=-1</code>, <code>Q342=+10</code>, <code>Q335=+10</code>, <code>Q351=+1</code>, <code>Q370=+1</code><br><code>CALL LBL 1</code>'
+        'Rufe <code>TOOL CALL 5 … DL-2 DR+2</code> mit <code>M3</code> und <code>M8</code> auf, dann <code>CYCL DEF 208</code> mit <code>Q201=-1</code> und <code>Q342=+10</code> (der gefräste Durchmesser), dann <code>CALL LBL 1</code>.',
+        '<code>TOOL CALL 5 Z S15000 F500 DL-2 DR+2</code><br><code>M3</code><br><code>M8</code><br>ein <code>CYCL DEF 208</code>-Satz mit <code>Q201=-1</code>, <code>Q342=+10</code>, <code>Q335=+10</code>, <code>Q351=+1</code>, <code>Q370=+1</code><br><code>CALL LBL 1</code>'
       ],
       checks:[
         {label:'T5 mit DL-2 aufgerufen',
          hint:'TOOL CALL 5 Z S15000 F500 DL-2 DR+2 \u2014 beliebiger Vorschub/Drehzahl.'},
         {label:'\u2026und DR+2 \u2014 das Paar erzeugt die 1-mm-Fase',
          hint:'Beide Deltas auf demselben TOOL-CALL-Satz.'},
+        {label:'Spindel nach dem Werkzeugwechsel mit M3 wieder eingeschaltet',
+         hint:'TOOL CALL stoppt die Spindel \u2014 schalte sie mit M3 ein, bevor der Zyklus läuft.'},
         {label:'Entgratzyklus 208 nach T5 definiert',
          hint:'Ein zweites CYCL DEF 208, diesmal nur für den Kantenbruch.'},
         {label:'Q201=-1 \u2014 der Kantenbruch ist 1 mm tief',

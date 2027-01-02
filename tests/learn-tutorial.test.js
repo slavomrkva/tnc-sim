@@ -144,4 +144,22 @@ for(const [taskIndex, wrong, correct] of [[0, 'Q201=+4', 'Q201=-4'], [1, 'Q201=+
   assert.ok(!results.every(result => result.ok), `L22.${taskIndex+1} accepted the wrong Q201 sign`);
 }
 
+// C71: TOOL CALL stops the spindle, so a lesson program must switch it on again
+// before the next tool feeds into the part ("Run in 3D" reports a collision).
+for(const lesson of context.LESSONS){
+  for(let i=0; i<lesson.tasks.length; i++){
+    const solved = context._learnSolvedCode(lesson, i);
+    const stopped = solved && context.parseProgram(solved).sub
+      .filter(move => !move.rapid && !move.isMseg && !move.spindleOn);
+    assert.ok(!stopped || !stopped.length,
+      `${lesson.id}.${i+1} official solution feeds with a stopped spindle`);
+  }
+}
+for(const taskIndex of [0, 1]){
+  const task = chamfer.tasks[taskIndex];
+  const noSpindle = solutionFor(task).replace(/(TOOL CALL 5[^\n]*)\nM3\nM8/, '$1');
+  const failed = context.learnEvalChecks(noSpindle, task).filter(result => !result.ok);
+  assert.strictEqual(failed.length, 1, `L22.${taskIndex+1} asks for M3 after TOOL CALL 5`);
+}
+
 console.log('Learn tutorial checks passed');

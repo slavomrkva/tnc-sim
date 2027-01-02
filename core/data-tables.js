@@ -1683,7 +1683,7 @@ var LESSONS = [
         "One line reuses the label.",
         "<code>CALL LBL 1</code>"
       ],
-      starter:'BEGIN PGM HOLE7 MM\nBLK FORM 0.1 Z X+0 Y+0 Z-20\nBLK FORM 0.2 X+100 Y+80 Z+0\nTOOL CALL 3 Z S3000 F120\nM3\nM8\nCYCL DEF 200\n  Q200=+2 ;set-up clearance\n  Q201=-2 ;depth\n  Q206=+120 ;plunge feed rate\n  Q202=+2 ;plunging depth\n  Q210=+0 ;dwell at top\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q211=+0 ;dwell at bottom\nLBL 1\nL X+30 Y+30 FMAX M99\nL X+70 Y+30 FMAX M99\nLBL 0\nTOOL CALL 4 Z S2500 F150\nCYCL DEF 200\n  Q200=+2 ;set-up clearance\n  Q201=-24 ;depth\n  Q206=+150 ;plunge feed rate\n  Q202=+8 ;plunging depth\n  Q210=+0 ;dwell at top\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q211=+0 ;dwell at bottom\n; >>> write here\n\nM5\nM9\nEND PGM HOLE7 MM',
+      starter:'BEGIN PGM HOLE7 MM\nBLK FORM 0.1 Z X+0 Y+0 Z-20\nBLK FORM 0.2 X+100 Y+80 Z+0\nTOOL CALL 3 Z S3000 F120\nM3\nM8\nCYCL DEF 200\n  Q200=+2 ;set-up clearance\n  Q201=-2 ;depth\n  Q206=+120 ;plunge feed rate\n  Q202=+2 ;plunging depth\n  Q210=+0 ;dwell at top\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q211=+0 ;dwell at bottom\nLBL 1\nL X+30 Y+30 FMAX M99\nL X+70 Y+30 FMAX M99\nLBL 0\nTOOL CALL 4 Z S2500 F150\nM3\nM8\nCYCL DEF 200\n  Q200=+2 ;set-up clearance\n  Q201=-24 ;depth\n  Q206=+150 ;plunge feed rate\n  Q202=+8 ;plunging depth\n  Q210=+0 ;dwell at top\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q211=+0 ;dwell at bottom\n; >>> write here\n\nM5\nM9\nEND PGM HOLE7 MM',
       sol:'CALL LBL 1',
       checks:[
         {t:'uses', re:/CALL\s+LBL\s+1\b/, label:'Positions reused with CALL LBL 1',
@@ -1701,7 +1701,7 @@ var LESSONS = [
         "Set <code>Q201</code>=-21, <code>Q206</code>=80 in, <code>Q208</code>=500 out, <code>Q200</code>=2; finish with <code>CALL LBL 1</code>.",
         "Type the <code>CYCL DEF 201</code> block as in the reference example (<code>Q201=-21</code>, <code>Q206=+80</code>, <code>Q208=+500</code>, <code>Q200=+2</code>), then <code>CALL LBL 1</code>."
       ],
-      starter:'BEGIN PGM HOLE7 MM\nBLK FORM 0.1 Z X+0 Y+0 Z-20\nBLK FORM 0.2 X+100 Y+80 Z+0\nTOOL CALL 3 Z S3000 F120\nM3\nM8\nCYCL DEF 200\n  Q200=+2 ;set-up clearance\n  Q201=-2 ;depth\n  Q206=+120 ;plunge feed rate\n  Q202=+2 ;plunging depth\n  Q210=+0 ;dwell at top\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q211=+0 ;dwell at bottom\nLBL 1\nL X+30 Y+30 FMAX M99\nL X+70 Y+30 FMAX M99\nLBL 0\nTOOL CALL 4 Z S2500 F150\nCYCL DEF 200\n  Q200=+2 ;set-up clearance\n  Q201=-24 ;depth\n  Q206=+150 ;plunge feed rate\n  Q202=+8 ;plunging depth\n  Q210=+0 ;dwell at top\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q211=+0 ;dwell at bottom\nCALL LBL 1\nTOOL CALL 6 Z S500 F80\n; >>> write here\n\nM5\nM9\nEND PGM HOLE7 MM',
+      starter:'BEGIN PGM HOLE7 MM\nBLK FORM 0.1 Z X+0 Y+0 Z-20\nBLK FORM 0.2 X+100 Y+80 Z+0\nTOOL CALL 3 Z S3000 F120\nM3\nM8\nCYCL DEF 200\n  Q200=+2 ;set-up clearance\n  Q201=-2 ;depth\n  Q206=+120 ;plunge feed rate\n  Q202=+2 ;plunging depth\n  Q210=+0 ;dwell at top\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q211=+0 ;dwell at bottom\nLBL 1\nL X+30 Y+30 FMAX M99\nL X+70 Y+30 FMAX M99\nLBL 0\nTOOL CALL 4 Z S2500 F150\nM3\nM8\nCYCL DEF 200\n  Q200=+2 ;set-up clearance\n  Q201=-24 ;depth\n  Q206=+150 ;plunge feed rate\n  Q202=+8 ;plunging depth\n  Q210=+0 ;dwell at top\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q211=+0 ;dwell at bottom\nCALL LBL 1\nTOOL CALL 6 Z S500 F80\nM3\nM8\n; >>> write here\n\nM5\nM9\nEND PGM HOLE7 MM',
       sol:'CYCL DEF 201\n  Q200=+2 ;set-up clearance\n  Q201=-21 ;depth\n  Q206=+80 ;plunge feed rate\n  Q211=+0 ;dwell at bottom\n  Q208=+500 ;retraction feed rate\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\nCALL LBL 1',
       checks:[
         {t:'cycle_def', num:201, after:/TOOL\s+CALL\s+6\b/, label:'Reaming cycle 201 defined after T6',
@@ -1841,7 +1841,7 @@ var LESSONS = [
       { code:'CYCL DEF 208 … Q342=+..', text:'Hole larger than the countersink: mill around the rim. <code>Q342</code> is the diameter of the existing hole.' },
       { code:'L X.. Y.. RL', text:'Contour edge: run the contour once more with radius compensation, 1 mm below the top.' }
     ],
-    example:'TOOL CALL 5 Z S15000 F500 DL-2 DR+2\nL X-10 Y+20 Z-1 FMAX R0\nL X+0 RL F500\nL X+60\nL X+70 R0',
+    example:'TOOL CALL 5 Z S15000 F500 DL-2 DR+2\nM3\nL X-10 Y+20 Z-1 FMAX R0\nL X+0 RL F500\nL X+60\nL X+70 R0',
     rules:[
       'A positive delta value is an oversize, a negative one an undersize.',
       'Delta values from <code>TOOL CALL</code> apply until the next tool call.',
@@ -1880,19 +1880,21 @@ var LESSONS = [
   ],
   tasks:[
     {
-      prompt:'Deburr the drilled hole with the countersink: call T5 with DL-2 DR+2 (any feed/speed, e.g. S2000 F2000), then a drilling CYCL DEF 200 that dips 4 mm from the tip \u2014 set Q203=+2 so the +2 surface cancels the DL-2, and CALL LBL 1',
+      prompt:'Deburr the drilled hole with the countersink: call T5 with DL-2 DR+2 (any feed/speed, e.g. S2000 F2000), switch on M3 and M8, then a drilling CYCL DEF 200 that dips 4 mm from the tip \u2014 set Q203=+2 so the +2 surface cancels the DL-2, and CALL LBL 1',
       hints:[
         "The 90° countersink deburrs by <b>dipping</b> like a drill. The <code>DL/DR</code> deltas shift the tip and path so the cone meets the rim at 1 mm.",
-        "Call <code>TOOL CALL 5 Z S… F… DL-2 DR+2</code>, then a <code>CYCL DEF 200</code> with <code>Q201=-4</code> and <code>Q203=+2</code> (the +2 cancels DL-2), then <code>CALL LBL 1</code>.",
-        "<code>TOOL CALL 5 Z S2000 F2000 DL-2 DR+2</code><br>a <code>CYCL DEF 200</code> block with <code>Q201=-4</code>, <code>Q203=+2</code><br><code>CALL LBL 1</code>"
+        "Call <code>TOOL CALL 5 Z S… F… DL-2 DR+2</code> with <code>M3</code> and <code>M8</code>, then a <code>CYCL DEF 200</code> with <code>Q201=-4</code> and <code>Q203=+2</code> (the +2 cancels DL-2), then <code>CALL LBL 1</code>.",
+        "<code>TOOL CALL 5 Z S2000 F2000 DL-2 DR+2</code><br><code>M3</code><br><code>M8</code><br>a <code>CYCL DEF 200</code> block with <code>Q201=-4</code>, <code>Q203=+2</code><br><code>CALL LBL 1</code>"
       ],
       starter:'BEGIN PGM CHAMF MM\nBLK FORM 0.1 Z X+0 Y+0 Z-20\nBLK FORM 0.2 X+100 Y+80 Z+0\nTOOL CALL 4 Z S2500 F150\nM3\nM8\nCYCL DEF 200\n  Q200=+2 ;set-up clearance\n  Q201=-24 ;depth\n  Q206=+150 ;plunge feed rate\n  Q202=+8 ;plunging depth\n  Q210=+0 ;dwell at top\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q211=+0 ;dwell at bottom\nLBL 1\nL X+30 Y+30 FMAX M99\nL X+70 Y+30 FMAX M99\nLBL 0\n; chamfer tool call + drilling cycle go below\n\n\nM5\nM9\nEND PGM CHAMF MM',
-      sol:'TOOL CALL 5 Z S2000 F2000 DL-2 DR+2\nCYCL DEF 200\n  Q200=+2 ;set-up clearance\n  Q201=-4 ;depth\n  Q206=+150 ;plunge feed rate\n  Q202=+4 ;plunging depth\n  Q210=+0 ;dwell at top\n  Q203=+2 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q211=+0 ;dwell at bottom\nCALL LBL 1',
+      sol:'TOOL CALL 5 Z S2000 F2000 DL-2 DR+2\nM3\nM8\nCYCL DEF 200\n  Q200=+2 ;set-up clearance\n  Q201=-4 ;depth\n  Q206=+150 ;plunge feed rate\n  Q202=+4 ;plunging depth\n  Q210=+0 ;dwell at top\n  Q203=+2 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q211=+0 ;dwell at bottom\nCALL LBL 1',
       checks:[
         {t:'uses', re:/TOOL\s+CALL\s+5\s+Z[^\n]*DL-2\b/, label:'T5 called with DL-2',
          hint:'TOOL CALL 5 Z S2000 F2000 DL-2 DR+2 \u2014 any feed/speed is fine.'},
         {t:'uses', re:/TOOL\s+CALL\s+5\s+Z[^\n]*DR\+2\b/, label:'\u2026and DR+2 \u2014 the pair makes the 1 mm chamfer',
          hint:'Both deltas on the same TOOL CALL block.'},
+        {t:'sequence', items:[/TOOL\s+CALL\s+5\b/, /\bM(?:3|13)\b/, /CALL\s+LBL\s+1\b/], label:'Spindle on again with M3 after the tool change',
+         hint:'TOOL CALL stops the spindle \u2014 switch it on with M3 before the cycle runs.'},
         {t:'cycle_def', num:200, after:/TOOL\s+CALL\s+5\b/, label:'Drilling cycle 200 defined after T5',
          hint:'The countersink just dips into the hole like a drill.'},
         {t:'cycle_param', num:200, after:/TOOL\s+CALL\s+5\b/, q:'Q203', value:2, label:'Q203=+2 belongs to the countersink cycle',
@@ -1910,19 +1912,21 @@ var LESSONS = [
       ]
     },
     {
-      prompt:'Deburr the milled hole (bigger than the tool): call T5 with DL-2 DR+2 (any feed/speed, e.g. S15000 F500), then write CYCL DEF 208 for the edge-break \u2014 Q201=-1 for a 1 mm chamfer and Q342 = the milled hole diameter \u2014 and CALL LBL 1',
+      prompt:'Deburr the milled hole (bigger than the tool): call T5 with DL-2 DR+2 (any feed/speed, e.g. S15000 F500), switch on M3 and M8, then write CYCL DEF 208 for the edge-break \u2014 Q201=-1 for a 1 mm chamfer and Q342 = the milled hole diameter \u2014 and CALL LBL 1',
       hints:[
         "When the hole is wider than the tool, the cone cannot reach by dipping — mill the rim with <code>CYCL DEF 208</code> and tell the cycle the existing bore diameter with <code>Q342</code>.",
-        "Call <code>TOOL CALL 5 … DL-2 DR+2</code>, then <code>CYCL DEF 208</code> with <code>Q201=-1</code> and <code>Q342=+10</code> (the milled diameter), then <code>CALL LBL 1</code>.",
-        "<code>TOOL CALL 5 Z S15000 F500 DL-2 DR+2</code><br>a <code>CYCL DEF 208</code> block with <code>Q201=-1</code>, <code>Q342=+10</code>, <code>Q335=+10</code>, <code>Q351=+1</code>, <code>Q370=+1</code><br><code>CALL LBL 1</code>"
+        "Call <code>TOOL CALL 5 … DL-2 DR+2</code> with <code>M3</code> and <code>M8</code>, then <code>CYCL DEF 208</code> with <code>Q201=-1</code> and <code>Q342=+10</code> (the milled diameter), then <code>CALL LBL 1</code>.",
+        "<code>TOOL CALL 5 Z S15000 F500 DL-2 DR+2</code><br><code>M3</code><br><code>M8</code><br>a <code>CYCL DEF 208</code> block with <code>Q201=-1</code>, <code>Q342=+10</code>, <code>Q335=+10</code>, <code>Q351=+1</code>, <code>Q370=+1</code><br><code>CALL LBL 1</code>"
       ],
       starter:'BEGIN PGM CHAMF MM\nBLK FORM 0.1 Z X+0 Y+0 Z-20\nBLK FORM 0.2 X+100 Y+80 Z+0\nTOOL CALL 4 Z S2500 F150\nM3\nM8\nCYCL DEF 208\n  Q200=+2 ;set-up clearance\n  Q201=-15 ;depth\n  Q206=+150 ;plunge feed rate\n  Q334=+4 ;infeed per helix turn\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q335=+10 ;hole diameter\n  Q342=+0 ;pre-drilled diameter\n  Q351=+1 ;milling mode (+1 climb)\n  Q370=+1 ;path overlap factor\nLBL 1\nL X+50 Y+40 FMAX M99\nLBL 0\n; chamfer tool call + cycle go below\n\n\nM5\nM9\nEND PGM CHAMF MM',
-      sol:'TOOL CALL 5 Z S15000 F500 DL-2 DR+2\nCYCL DEF 208\n  Q200=+2 ;set-up clearance\n  Q201=-1 ;depth\n  Q206=+300 ;plunge feed rate\n  Q334=+1 ;infeed per helix turn\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q335=+10 ;nominal diameter\n  Q342=+10 ;milled hole diameter\n  Q351=+1 ;milling mode (+1 climb)\n  Q370=+1 ;path overlap factor\nCALL LBL 1',
+      sol:'TOOL CALL 5 Z S15000 F500 DL-2 DR+2\nM3\nM8\nCYCL DEF 208\n  Q200=+2 ;set-up clearance\n  Q201=-1 ;depth\n  Q206=+300 ;plunge feed rate\n  Q334=+1 ;infeed per helix turn\n  Q203=+0 ;surface coordinate\n  Q204=+30 ;2nd set-up clearance\n  Q335=+10 ;nominal diameter\n  Q342=+10 ;milled hole diameter\n  Q351=+1 ;milling mode (+1 climb)\n  Q370=+1 ;path overlap factor\nCALL LBL 1',
       checks:[
         {t:'uses', re:/TOOL\s+CALL\s+5\s+Z[^\n]*DL-2\b/, label:'T5 called with DL-2',
          hint:'TOOL CALL 5 Z S15000 F500 DL-2 DR+2 \u2014 any feed/speed is fine.'},
         {t:'uses', re:/TOOL\s+CALL\s+5\s+Z[^\n]*DR\+2\b/, label:'\u2026and DR+2 \u2014 the pair makes the 1 mm chamfer',
          hint:'Both deltas on the same TOOL CALL block.'},
+        {t:'sequence', items:[/TOOL\s+CALL\s+5\b/, /\bM(?:3|13)\b/, /CALL\s+LBL\s+1\b/], label:'Spindle on again with M3 after the tool change',
+         hint:'TOOL CALL stops the spindle \u2014 switch it on with M3 before the cycle runs.'},
         {t:'cycle_def', num:208, after:/TOOL\s+CALL\s+5\b/, label:'Deburring cycle 208 defined after T5',
          hint:'A second CYCL DEF 208, this time just for the edge break.'},
         {t:'cycle_param', num:208, after:/TOOL\s+CALL\s+5\b/, q:'Q201', value:-1, label:'Q201=-1 \u2014 the edge break is 1 mm deep',

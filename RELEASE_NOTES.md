@@ -10,6 +10,12 @@ in `NOTES.md`; this file is the short, human-readable history.
 
 ---
 
+## v1.018 — Learn: spindle after a tool change
+- Lessons "Precision hole" and "Chamfering" switch the spindle on again with
+  `M3` after every tool change. Running the correct answer in 3D no longer
+  reports a collision with a stopped spindle, and the two hole-chamfer tasks now
+  ask for `M3`.
+
 ## v1.017 — cycle fidelity and guided editor fixes
 - Cycle 200 now dwells for `Q211` once at the final hole depth instead of on
   every intermediate peck.

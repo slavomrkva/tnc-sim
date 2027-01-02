@@ -1527,3 +1527,10 @@ History through v0.845 is preserved in
   `Q18 = ...` behind a completed non-tilde Cycle 25 in Q-Watch (`C70`).
 - New `tests/audit-fixes-v1017.test.js`; all 89 Node test files pass. Cache
   v140. Android port pending.
+
+## v1.018 — 2027-01-02 — Learn: spindle on after a tool change
+
+- L20 and L22 (`core/data-tables.js`, `web/i18n-lessons-de.js`): `M3` and `M8`
+  after every `TOOL CALL`; L22 tasks 1 and 2 ask for `M3` and check it (`C71`).
+- `tests/learn-tutorial.test.js` rejects an official answer that feeds with a
+  stopped spindle. Service-worker cache v141.

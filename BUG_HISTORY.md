@@ -15,6 +15,26 @@ Newest first.
 
 ---
 
+## C71 — Learn L20 and L22: the official answer collided with a stopped spindle
+**Repo:** web `tnc-sim` v1.018 (`core/data-tables.js`, `web/i18n-lessons-de.js`) and Android `tnc-sim-android` 1.0.123 (same lesson data). **Fixed:** 2027-01-02.
+
+### Symptom
+In L20 tasks 2 and 3 and L22 task 2 the correct answer passed Check, but `Run in
+3D` reported "COLLISION — stopped spindle moving into material".
+
+### Root cause
+`TOOL CALL` stops the spindle and the coolant. The lesson programs switched `M3`
+and `M8` on only after the first `TOOL CALL`. The simulator was right.
+
+### Fix
+`M3` and `M8` after every `TOOL CALL`: in the starters of L20, and in the prompt,
+hints and solution of L22 tasks 1 and 2, where the learner writes the tool call.
+Those two tasks also check `M3` between `TOOL CALL 5` and `CALL LBL 1`.
+`tests/learn-tutorial.test.js` parses every official answer and rejects a feed
+move with a stopped spindle.
+
+---
+
 ## C70 — Audit fixes for Cycle 200 dwell, pocket/stud side-finishing LCUTS, inline CYCL DEF and guided feed AUTO
 **Repo:** web `tnc-sim` v1.017 (`core/parser-engine.js`, `core/editor-core.js`, `core/import-compat.js`). **Fixed:** 2026-12-27.
 Shared files changed; Android port pending.
